@@ -109,3 +109,7 @@ def unpad(img: Image.Image, f: Fit) -> Image.Image:
     sx, sy = img.width / f.size[0], img.height / f.size[1]
     left, top = round(f.offset[0] * sx), round(f.offset[1] * sy)
     return img.crop((left, top, left + round(f.original[0] * sx), top + round(f.original[1] * sy)))
+
+
+def from_bytes(data: bytes, mode: str = "RGB") -> Image.Image:
+    return Image.open(io.BytesIO(data)).convert(mode)

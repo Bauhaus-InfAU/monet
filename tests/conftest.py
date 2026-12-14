@@ -98,3 +98,35 @@ class FakeClient:
         usage = {"total_input_tokens": 2000, "total_thought_tokens": 1000,
                  "output_tokens_by_modality": [{"modality": "image", "tokens": 1680 * self.images}, {"modality": "text", "tokens": 9}]}
         return NS(steps=steps, usage=NS(model_dump=lambda mode=None: usage))
+
+
+@pytest.fixture
+def google(monkeypatch):
+    """Puts a FakeClient in place of Google. Use google(images=0) to change how it behaves."""
+    from monetlib import actions
+
+    def use(**behaviour):
+        fake = FakeClient(**behaviour)
+        monkeypatch.setattr(actions, "connect", lambda monet: fake)
+        return fake
+    return use
+
+
+@pytest.fixture
+def monet_run(monet, capsys):
+    """Runs a command as Claude does. Returns the exit code and the JSON of the last line."""
+    import json
+
+    from monetlib.cli import main
+
+    def call(command, *args, at=monet):
+        capsys.readouterr()
+        code = main([command, "--monet", str(at), *map(str, args)])
+        return code, json.loads(capsys.readouterr().out.splitlines()[-1])
+    return call
+
+
+@pytest.fixture
+def pond(folder):
+    folder.set_brief("Task: Turn image 1 into a photograph.")
+    return folder
