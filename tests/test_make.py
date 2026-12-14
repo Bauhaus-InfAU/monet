@@ -94,6 +94,7 @@ def test_estimate_sends_nothing(pond, google, monet_run):
     code, out = monet_run("make", "--image", "pond", "--count", 5, "--estimate")
     assert code == 0 and out["estimate"] == pytest.approx(0.35) and out["inputs"] == ["view"] and "Task:" in out["text"]
     assert client.calls == 0 and pond.recipes() == []
+    assert "35 cents" in out["next"] and "Make: 5 images at 2K" in out["next"]
 
 
 def test_key_missing_names_the_places(pond, monet_run):

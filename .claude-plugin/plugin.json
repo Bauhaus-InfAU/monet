@@ -1,0 +1,9 @@
+{
+  "name": "monet",
+  "version": "2.0.0",
+  "description": "Architectural images from model views with Google Gemini: make, edit one area, split into layers, enlarge for print",
+  "author": { "name": "Yegor Gaidukov" },
+  "homepage": "https://github.com/YegorGaidukov/monet",
+  "license": "MIT",
+  "keywords": ["architecture", "visualisation", "rendering", "rhino", "gemini", "images"]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "monet",
+  "description": "Monet, a plugin for architectural images",
+  "owner": {
+    "name": "Yegor Gaidukov"
+  },
+  "plugins": [
+    {
+      "name": "monet",
+      "source": "./",
+      "description": "Architectural images from model views with Google Gemini: make, edit one area, split into layers, enlarge for print"
+    }
+  ]
+}

@@ -47,24 +47,24 @@ def test_label_may_contain_anything(monet, photo):
 
 
 def test_style_brings_its_closeups_at_full_size(monet, photo, folder_of):
-    refs.add(monet, photo, "nachher", "style", None, THREE, "")
-    inputs = refs.resolve(monet, "style=nachher")
+    refs.add(monet, photo, "dry-brush", "style", None, THREE, "")
+    inputs = refs.resolve(monet, "style=dry-brush")
     assert [(i.role, i.label) for i in inputs] == [("style", ""), ("closeup", "leaves"), ("closeup", "sky"), ("closeup", "ground")]
     assert [from_bytes(i.data).size for i in inputs] == [(1000, 1000), (200, 200), (400, 200), (500, 200)]
-    assert (folder_of / "nachher" / "whole.png").exists() and (folder_of / "nachher" / "leaves.png").exists()
+    assert (folder_of / "dry-brush" / "whole.png").exists() and (folder_of / "dry-brush" / "leaves.png").exists()
 
 
 @pytest.mark.parametrize("closeups", [THREE[:2], [(str(n), (0, 0, .2, .2)) for n in range(6)], THREE + [("Sky", ALL)]])
 def test_style_needs_three_to_five_different_closeups(monet, photo, folder_of, closeups):
     with pytest.raises(MonetError, match="close-up"):
-        refs.add(monet, photo, "nachher", "style", None, closeups, "")
-    assert refs.index(monet) == {} and not (folder_of / "nachher").exists()
+        refs.add(monet, photo, "dry-brush", "style", None, closeups, "")
+    assert refs.index(monet) == {} and not (folder_of / "dry-brush").exists()
 
 
 def test_area_outside_the_picture_leaves_nothing(monet, photo, folder_of):
     with pytest.raises(MonetError, match="between 0 and 1"):
-        refs.add(monet, photo, "nachher", "style", None, THREE[:2] + [("x", (.5, .5, .9, .1))], "")
-    assert refs.index(monet) == {} and not (folder_of / "nachher").exists()
+        refs.add(monet, photo, "dry-brush", "style", None, THREE[:2] + [("x", (.5, .5, .9, .1))], "")
+    assert refs.index(monet) == {} and not (folder_of / "dry-brush").exists()
 
 
 @pytest.mark.parametrize("name", ["_full", "???"])
@@ -138,9 +138,9 @@ def test_unknown_reference_costs_nothing(pond, google, monet_run):
 
 def test_painted_style_loosens_the_view_by_itself(pond, photo, google, monet_run):
     shots = [x for label, box in THREE for x in ("--closeup", f"{label}={','.join(map(str, box))}")]
-    assert monet_run("add-ref", "--file", photo, "--name", "nachher", "--purpose", "style", "--painted", *shots)[0] == 0
+    assert monet_run("add-ref", "--file", photo, "--name", "dry-brush", "--purpose", "style", "--painted", *shots)[0] == 0
     client = google()
-    monet_run("make", "--image", "pond", "--count", 1, "--ref", "style=nachher")
+    monet_run("make", "--image", "pond", "--count", 1, "--ref", "style=dry-brush")
     assert client.last["input"][-1]["text"].startswith("Image 1 is the design.")
 
 

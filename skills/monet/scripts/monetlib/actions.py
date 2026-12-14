@@ -124,7 +124,9 @@ def ask_price(a, req: api.Request, outputs: int, calls: int = 1) -> dict | None:
     """Checks the price. Returns the answer if only an estimate was wanted."""
     cost = estimate(req.operation, req.size, outputs, calls)
     if a.estimate:
-        return {"estimate": round(cost, 2), "text": req.text, "inputs": [i.role for i in req.inputs]}
+        what = f"{outputs} image{'s' if outputs > 1 else ''} at {req.size}, about {in_words(cost)}"
+        return {"estimate": round(cost, 2), "text": req.text, "inputs": [i.role for i in req.inputs],
+                "next": f'Description for the paid call, which the user sees: "{a.command.capitalize()}: {what}"'}
     guard(req.size, outputs, cost, a.approved)
     print(f"Estimated cost: {in_words(cost)}.", flush=True)
     return None

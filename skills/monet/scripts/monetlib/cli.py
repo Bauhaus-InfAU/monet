@@ -123,7 +123,7 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--sketch", type=Path, help="a copy of the view with marks")
     c.add_argument("--painted", action="store_true", help="a painted or drawn look")
     c.add_argument("--ref", action="append", default=[], metavar="PURPOSE=NAME[:FOR WHAT]",
-                   help="mood=dusk, style=nachher, material=timber:the facade, object=trolley:the trolley by the door")
+                   help="mood=dusk, style=dry-brush, material=timber:the facade, object=trolley:the trolley by the door")
 
     c = command("mask", "mark an area of a version, free")
     c.add_argument("--version", type=version, required=True)
