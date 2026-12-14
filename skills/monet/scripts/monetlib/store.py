@@ -32,19 +32,30 @@ def replace_file(path: Path, data: bytes) -> None:
     fd, tmp = tempfile.mkstemp(suffix=".tmp", dir=path.parent)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
-    for attempt in range(5):
+    for attempt in range(20):
         try:
             os.replace(tmp, path)
             return
         except PermissionError:
-            if attempt == 4:
+            if attempt == 19:
                 Path(tmp).unlink(missing_ok=True)
                 raise MonetError(f"This file is open in another program, please close it: {path}") from None
-            time.sleep(0.1)
+            time.sleep(0.05)
 
 
 def write_json(path: Path, data: dict) -> None:
     replace_file(path, json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8"))
+
+
+def read_json(path: Path) -> dict:
+    """Windows refuses to open a file while another run replaces it, so try a few times."""
+    for attempt in range(20):
+        try:
+            return json.loads(path.read_text("utf-8"))
+        except PermissionError:
+            if attempt == 19:
+                raise MonetError(f"This file is open in another program, please close it: {path}") from None
+            time.sleep(0.05)
 
 
 @contextmanager
@@ -106,7 +117,7 @@ class ImageFolder:
     # image.json
 
     def info(self) -> dict:
-        return json.loads((self.work / "image.json").read_text("utf-8"))
+        return read_json(self.work / "image.json")
 
     def set_info(self, **values) -> None:
         with lock(self.work / ".lock"):
@@ -196,14 +207,14 @@ class ImageFolder:
 
     def save_recipe(self, id: str, recipe: dict) -> None:
         path = self.work / f"{id}.json"
-        write_json(path, json.loads(path.read_text("utf-8")) | recipe)
+        write_json(path, read_json(path) | recipe)
 
     def recipe(self, id: str) -> dict:
         path = self.work / f"{id}.json"
         if not ID.fullmatch(id) or not path.is_file():
             known = ", ".join(r["id"] for r in self.recipes() if r["state"] == "done") or "none yet"
             raise MonetError(f'"{self.name}" has no version {id}. Versions: {known}.')
-        return json.loads(path.read_text("utf-8"))
+        return read_json(path)
 
     def recipes(self) -> list[dict]:
         """All recipes, oldest first."""
@@ -211,7 +222,7 @@ class ImageFolder:
         for p in self.work.glob("*.json"):
             if m := ID.fullmatch(p.stem):
                 try:
-                    found.append((json.loads(p.read_text("utf-8")), int(m[2])))
+                    found.append((read_json(p), int(m[2])))
                 except json.JSONDecodeError:        # another run is just claiming this number
                     continue
         return [r for r, n in sorted(found, key=lambda x: (x[0]["time"], x[1]))]

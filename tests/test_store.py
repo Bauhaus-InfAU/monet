@@ -147,3 +147,19 @@ def test_list_ignores_other_folders(folder, monet):
     for name in ("results", "_shared", "notes"):
         (monet / name).mkdir()
     assert [f.name for f in list_images(monet)] == ["pond"]
+
+
+def test_file_that_is_blocked_for_a_moment_is_read_anyway(folder, monkeypatch):
+    """Windows refuses to open a file while another run replaces it."""
+    from pathlib import Path
+    done(folder)
+    real, blocked = Path.read_text, []
+
+    def read_text(self, *a, **k):
+        if self.suffix == ".json" and blocked.count(self.name) < 2:
+            blocked.append(self.name)
+            raise PermissionError(13, "in use")
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "read_text", read_text)
+    assert folder.recipe("v1")["state"] == "done" and len(folder.recipes()) == 1 and folder.info()["name"] == "pond"
+    assert folder.reserve("make") == "v2"
