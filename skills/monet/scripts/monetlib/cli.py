@@ -43,6 +43,20 @@ def shape(text: str) -> list[tuple[float, float]]:
         raise argparse.ArgumentTypeError(f'"{text}" is not a shape. It looks like "0.1,0.2 0.4,0.2 0.4,0.6".') from None
 
 
+def named_text(text: str) -> tuple[str, str]:
+    name, _, description = text.partition("=")
+    return name.strip(), description.strip()
+
+
+def canvas(text: str) -> tuple[int, int]:
+    try:
+        w, h = (int(n) for n in text.split(","))
+        assert w > 0 and h > 0
+        return w, h
+    except (ValueError, AssertionError):
+        raise argparse.ArgumentTypeError(f'"{text}" is not a size. It looks like 6000,8000.') from None
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="monet")
     commands = p.add_subparsers(dest="command", required=True)
@@ -126,6 +140,16 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--version", type=version, help="default: newest favourite, otherwise newest version")
     c.add_argument("--file", type=Path, help="a picture from elsewhere, --image then names its new folder")
     c.add_argument("--size", choices=("2K", "4K", "8K"), default="4K")
+
+    c = command("layers", "take a version apart for Photoshop", paid=True)
+    c.add_argument("--version", type=version, help="default: newest favourite, otherwise newest version")
+    c.add_argument("--mode", choices=("split", "extract"), required=True,
+                   help="split: background and 2 to 5 objects; extract: objects only")
+    c.add_argument("--layer", type=named_text, action="append", required=True, metavar="NAME=DESCRIPTION",
+                   help="from back to front, the shadow named with its object")
+    c.add_argument("--marked", type=Path, help="extract: a copy with a mark on the object that is meant")
+    c.add_argument("--area", type=box, metavar="X,Y,W,H", help="extract: send only this part, for more detail")
+    c.add_argument("--canvas", type=canvas, metavar="W,H", help="size of the files, if not the size of the picture")
 
     c = command("again", "make a version again from its recipe", paid=True)
     c.add_argument("--version", type=version, required=True)

@@ -5,12 +5,14 @@ from dataclasses import asdict
 from collections.abc import Callable
 from pathlib import Path
 
-from . import api, edit as editing, refs, roles
+from PIL import Image
+
+from . import api, edit as editing, layers as taking_apart, refs, roles
 from .errors import ApiFailed, MonetError
-from .images import Fit, fit, from_bytes, load, pad, png_bytes, save_png, shrink, shrink_pixels, unpad
+from .images import Fit, fit, from_bytes, load, pad, pixel_box, png_bytes, save_png, shrink, shrink_pixels, unpad
 from .key import find_key
 from .money import estimate, guard, in_words
-from .settings import MAX_2K_PIXELS, MAX_VIEW_SIDE, MIN_PIXELS_FOR_8K, MODEL, PIXELS
+from .settings import MAX_2K_PIXELS, MAX_LAYERS, MAX_VIEW_SIDE, MIN_PIXELS_FOR_8K, MODEL, PIXELS
 from .store import ImageFolder, default_version, list_images, rename as rename_folder, slug
 
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
@@ -322,3 +324,81 @@ def enlarge(a) -> dict:
         answer["warning"] = f"The proportions differ from {id}. Please compare the two."
         folder.save_recipe(new_id, {"note": f"{note}, the proportions differ from {id}"})
     return {"images": [finish(folder, new_id, large, reply)], "cost": reply.cost, **answer}
+
+
+def layers(a) -> dict:
+    """Split a picture into background and objects, or cut single objects out of it."""
+    folder = ImageFolder.open(a.monet, a.image)
+    id = a.version or default_version(folder)
+    old = folder.finished(id)
+    labels, texts = [n for n, _ in a.layer], [t for _, t in a.layer]
+    splitting = a.mode == "split"
+    if splitting and not 2 <= len(labels) < MAX_LAYERS:
+        raise MonetError(f"Splitting needs 2 to {MAX_LAYERS - 1} named layers; the background comes by itself. "
+                         "For one object, or for more, use extracting.")
+    if not all(texts) or len({slug(n) for n in labels} - {""}) != len(labels):
+        raise MonetError("Every layer needs its own name and a description, such as track=the track with its shadow on the path.")
+    if splitting and (a.area or a.marked):
+        raise MonetError("An area or a marked copy can only be used when extracting.")
+
+    img = load(folder.file(id))
+    if a.canvas and abs(a.canvas[0] / a.canvas[1] / (img.width / img.height) - 1) > 0.01:
+        raise MonetError(f"The canvas has other proportions than {id} ({img.width} x {img.height}).")
+    spot = pixel_box(img.size, a.area) if a.area else (0, 0, *img.size)
+    part = shrink_pixels(img.crop(spot), MAX_2K_PIXELS)
+    f = fit(part.size)
+    inputs = [api.Input("picture", png_bytes(pad(part, f)))]
+    text = taking_apart.split_text(texts) if splitting else taking_apart.extract_text(texts)
+    if a.marked:
+        inputs.append(api.Input("marked", png_bytes(shrink_pixels(load(a.marked), MAX_2K_PIXELS))))
+        text += taking_apart.MARKED
+    req = api.Request("layers", inputs, text, "2K", ratio=f.ratio if splitting else None, thinking="high", transparent=not splitting)
+    wanted = len(labels) + splitting
+    if answer := ask_price(a, req, wanted):
+        return answer
+
+    client = connect(a.monet)
+    new_id = folder.reserve("layers", parent=id)
+    note = f"{a.mode}: {', '.join(labels)}"
+    reply = run(folder, client, new_id, req, {"view": old.get("view"), "note": note, "fit": fitted(f), "area": a.area})
+    raw = [folder.work / f"{new_id}_raw_{n}.png" for n in range(len(reply.images))]
+    for path, data in zip(raw, reply.images):           # paid for, so keep them until everything is done
+        path.write_bytes(data)
+
+    def in_place(data: bytes):
+        full = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        full.paste(unpad(from_bytes(data, "RGBA"), f).resize((spot[2] - spot[0], spot[3] - spot[1]), Image.LANCZOS), spot[:2])
+        return full
+
+    pictures, warnings, answer = [in_place(data) for data in reply.images], [], {}
+    if len(pictures) != wanted:
+        warnings.append(f"Google returned {len(pictures)} instead of {wanted} layers, so they are only numbered.")
+        names = [f"{n}_layer" for n in range(len(pictures))]
+    else:
+        names = [f"{n}_{slug(label)}" for n, label in enumerate((["background"] if splitting else []) + labels, 0 if splitting else 1)]
+        for label, picture in zip(labels, pictures[splitting:]):
+            lowest, highest = picture.getchannel("A").getextrema()
+            if highest == 0:
+                warnings.append(f"{label} is empty.")
+            elif lowest == 255 and not a.area:
+                warnings.append(f"{label} has no transparent background.")
+        if splitting:
+            save_png(pictures[0].convert("RGB"), folder.work / f"{new_id}_background.png")
+            pictures[0] = taking_apart.clean_background(img, pictures[0], pictures[1:]).convert("RGBA")
+            share = taking_apart.changed_share(img, taking_apart.stack(pictures))
+            answer["changed_percent"] = round(100 * share, 1)
+            print(f"{100 * share:.1f}% of the stacked picture differs visibly from {id}.")
+
+    target = folder.file(new_id)
+    target.mkdir(exist_ok=True)
+    for name, picture in zip(names, pictures):
+        save_png(picture.resize(a.canvas, Image.LANCZOS) if a.canvas else picture, target / f"{name}.png")
+    look = folder.work / f"{new_id}_sheet.jpg"
+    taking_apart.sheet(dict(zip(names, pictures))).save(look, quality=88)
+    folder.save_recipe(new_id, {"state": "done", "warnings": warnings, **answer})
+    folder.write_history()
+    for path in raw:
+        path.unlink()
+    if warnings:
+        answer["warning"] = " ".join(warnings)
+    return {"id": new_id, "folder": str(target), "files": [f"{n}.png" for n in names], "sheet": str(look), "cost": reply.cost, **answer}
