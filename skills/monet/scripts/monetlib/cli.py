@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import actions
 from .errors import MonetError
+from .refs import PURPOSES
 from .settings import RATIOS
 
 
@@ -22,11 +23,24 @@ def plain_version(text: str) -> str:
     return text
 
 
+def box(text: str) -> tuple[float, ...]:
+    try:
+        x, y, w, h = (float(n) for n in text.split(","))
+        return x, y, w, h
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'"{text}" is not an area. It looks like 0.1,0.5,0.4,0.2 (x,y,width,height).') from None
+
+
+def named_box(text: str) -> tuple[str, tuple[float, ...]]:
+    name, _, area = text.partition("=")
+    return name.strip(), box(area)
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="monet")
     commands = p.add_subparsers(dest="command", required=True)
 
-    def command(name, help, image=True, paid=False):
+    def command(name, help, image=True, paid=False, run=None):
         c = commands.add_parser(name, help=help)
         c.add_argument("--monet", type=Path, required=True, help="the monet folder of the project")
         if image:
@@ -34,7 +48,7 @@ def parser() -> argparse.ArgumentParser:
         if paid:
             c.add_argument("--approved", type=float, metavar="DOLLARS", help="the amount the user said yes to")
             c.add_argument("--estimate", action="store_true", help="show text and cost, send nothing")
-        c.set_defaults(run=getattr(actions, name.replace("-", "_")))
+        c.set_defaults(run=run or getattr(actions, name.replace("-", "_")))
         return c
 
     command("check", "is everything set up?", image=False)
@@ -52,11 +66,24 @@ def parser() -> argparse.ArgumentParser:
     c = command("set-view", "use a new capture of the same view")
     c.add_argument("--view", type=Path, required=True)
 
+    c = command("add-ref", "save a reference picture for one purpose", image=False)
+    c.add_argument("--file", type=Path, required=True)
+    c.add_argument("--name", required=True)
+    c.add_argument("--purpose", choices=PURPOSES, required=True)
+    c.add_argument("--crop", type=box, metavar="X,Y,W,H", help="the part that matters, as fractions of the picture")
+    c.add_argument("--closeup", type=named_box, action="append", default=[], metavar="NAME=X,Y,W,H", help="3 to 5 for a style")
+    c.add_argument("--painted", action="store_true", help="this style is painted or drawn")
+    c.add_argument("--note", default="", help="what to take from it")
+
+    command("refs", "list the reference pictures", image=False, run=actions.list_refs)
+
     c = command("make", "make images from the brief", paid=True)
     c.add_argument("--count", type=int, default=2)
     c.add_argument("--note", default="", help="what is different this time, for the history")
     c.add_argument("--sketch", type=Path, help="a copy of the view with marks")
     c.add_argument("--painted", action="store_true", help="a painted or drawn look")
+    c.add_argument("--ref", action="append", default=[], metavar="PURPOSE=NAME[:FOR WHAT]",
+                   help="mood=dusk, style=nachher, material=timber:the facade, object=trolley:the trolley by the door")
 
     c = command("again", "make a version again from its recipe", paid=True)
     c.add_argument("--version", type=version, required=True)

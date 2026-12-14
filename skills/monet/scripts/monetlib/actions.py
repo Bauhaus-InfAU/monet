@@ -4,7 +4,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-from . import api, roles
+from . import api, refs, roles
 from .errors import ApiFailed, MonetError
 from .images import Fit, fit, from_bytes, load, pad, png_bytes, save_png, shrink, unpad
 from .key import find_key
@@ -62,6 +62,14 @@ def new(a) -> dict:
 
 def set_view(a) -> dict:
     return {"view": ImageFolder.open(a.monet, a.image).add_view(a.view)}
+
+
+def add_ref(a) -> dict:
+    return {"reference": refs.add(a.monet, a.file, a.name, a.purpose, a.crop, a.closeup, a.note, a.painted)}
+
+
+def list_refs(a) -> dict:
+    return {"references": refs.index(a.monet)}
 
 
 # paid commands
@@ -137,11 +145,14 @@ def make(a) -> dict:
         inputs.append(api.Input("view", data))
     if a.sketch:
         inputs.append(api.Input("sketch", prepare(a.sketch)[0]))
-    inputs, text = roles.build(inputs, brief, a.painted, finished=False)
+    for spec in a.ref:
+        inputs += refs.resolve(a.monet, spec)
+    painted = a.painted or any(refs.is_painted(a.monet, spec) for spec in a.ref)
+    inputs, text = roles.build(inputs, brief, painted, finished=False)
     req = api.Request("make", inputs, text, "2K", ratio=f.ratio if f else folder.info()["ratio"] or "4:3")
     if answer := ask_price(a, req, a.count, a.count):
         return answer
-    return several(folder, connect(a.monet), req, {"view": view, "note": a.note}, a.count, f)
+    return several(folder, connect(a.monet), req, {"view": view, "note": a.note, "refs": a.ref}, a.count, f)
 
 
 def again(a) -> dict:
