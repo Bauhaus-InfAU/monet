@@ -35,6 +35,15 @@ def _check(inputs: list[Input]) -> None:
         raise MonetError("Close-ups belong to a style picture.")
 
 
+def build_edit(inputs: list[Input], text: str) -> str:
+    """The text for an edit. Image 1 is the picture and image 2 the mask, which Google knows from their marks."""
+    _check(inputs)
+    if any(i.role in ("style", "closeup", "mood") for i in inputs):
+        raise MonetError("An edit can use pictures of materials and objects only.")
+    lines = [SENTENCES[i.role].format(n=n, label=i.label) for n, i in enumerate(inputs, 3)]
+    return "\n".join(lines) + "\n\n" + text if lines else text
+
+
 def build(inputs: list[Input], brief: str, painted: bool, finished: bool) -> tuple[list[Input], str]:
     """Pictures in sending order, and the whole text: one sentence per picture, then the brief."""
     _check(inputs)

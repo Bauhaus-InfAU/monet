@@ -2,9 +2,10 @@
 import platform
 import time
 from dataclasses import asdict
+from collections.abc import Callable
 from pathlib import Path
 
-from . import api, refs, roles
+from . import api, edit as editing, refs, roles
 from .errors import ApiFailed, MonetError
 from .images import Fit, fit, from_bytes, load, pad, png_bytes, save_png, shrink, unpad
 from .key import find_key
@@ -109,20 +110,30 @@ def finish(folder: ImageFolder, id: str, img, reply: api.Reply) -> dict:
     return {"id": id, "file": str(folder.file(id)), "cost": reply.cost}
 
 
-def several(folder: ImageFolder, client, req: api.Request, recipe: dict, count: int, f: Fit | None, parent: str | None = None,
-            ) -> dict:
-    """Same request several times. Stops at the first error and keeps what is there."""
+def several(folder: ImageFolder, client, req: api.Request, recipe: dict, count: int, place: Callable, parent: str | None = None) -> dict:
+    """Same request several times. `place` turns Google's picture into the result. Stops at the first error, keeps what is there."""
     made = []
     for _ in range(count):
         id = folder.reserve(req.operation, parent=parent)
         try:
-            reply = run(folder, client, id, req, recipe | {"fit": asdict(f) if f else None})
+            reply = run(folder, client, id, req, recipe)
         except ApiFailed as e:
             e.details = {"images": made, "cost": round(sum(i["cost"] for i in made), 4)}
             raise
-        img = from_bytes(reply.images[-1])
-        made.append(finish(folder, id, unpad(img, f) if f else img, reply))
+        made.append(finish(folder, id, place(from_bytes(reply.images[-1])), reply))
     return {"images": made, "cost": round(sum(i["cost"] for i in made), 4)}
+
+
+def fitted(f: Fit | None) -> dict | None:
+    return asdict(f) if f else None
+
+
+def fit_from(saved: dict | None) -> Fit | None:
+    return Fit(**{k: tuple(v) if isinstance(v, list) else v for k, v in saved.items()}) if saved else None
+
+
+def cut_back(f: Fit | None) -> Callable:
+    return lambda img: unpad(img, f) if f else img
 
 
 def prepare(path: Path) -> tuple[bytes, Fit]:
@@ -152,19 +163,60 @@ def make(a) -> dict:
     req = api.Request("make", inputs, text, "2K", ratio=f.ratio if f else folder.info()["ratio"] or "4:3")
     if answer := ask_price(a, req, a.count, a.count):
         return answer
-    return several(folder, connect(a.monet), req, {"view": view, "note": a.note, "refs": a.ref}, a.count, f)
+    return several(folder, connect(a.monet), req, {"view": view, "note": a.note, "refs": a.ref, "fit": fitted(f)}, a.count,
+                   cut_back(f))
 
 
 def again(a) -> dict:
     """The same request once more, from the recipe alone."""
     folder = ImageFolder.open(a.monet, a.image)
     old = folder.recipe(a.version)
-    if old["operation"] != "make":
+    if old["operation"] not in ("make", "edit"):
         raise MonetError(f"{a.version} was not made from a brief, so it cannot be made again this way.")
-    req = api.Request("make", [api.Input(i["role"], folder.sent(i["file"]), i["label"], i["annotation"]) for i in old["inputs"]],
+    req = api.Request(old["operation"], [api.Input(i["role"], folder.sent(i["file"]), i["label"], i["annotation"]) for i in old["inputs"]],
                       old["text"], old["size"], old["ratio"], old["thinking"], old["transparent"])
     if answer := ask_price(a, req, 1):
         return answer
-    f = Fit(**{k: tuple(v) if isinstance(v, list) else v for k, v in old["fit"].items()}) if old["fit"] else None
-    note = f"same recipe as {a.version}"
-    return several(folder, connect(a.monet), req, {"view": old["view"], "note": note}, 1, f, old["parent"])
+    place = placing(folder, old) if old["operation"] == "edit" else cut_back(fit_from(old["fit"]))
+    kept = {k: old[k] for k in ("view", "refs", "fit", "mask", "box", "adjusted") if k in old}
+    return several(folder, connect(a.monet), req, kept | {"note": f"same recipe as {a.version}"}, 1, place, old["parent"])
+
+
+def mask(a) -> dict:
+    folder = ImageFolder.open(a.monet, a.image)
+    folder.finished(a.version)
+    img = load(folder.file(a.version))
+    m = editing.mask(img.size, a.shape)
+    editing.check(m)
+    file, look = folder.work / f"mask_{a.version}.png", folder.work / f"mask_{a.version}.jpg"
+    save_png(m, file)
+    editing.preview(img, m).save(look, quality=88)
+    return {"mask": str(file), "preview": str(look)}
+
+
+def placing(folder: ImageFolder, recipe: dict) -> Callable:
+    """Puts an edited area back into the picture it came from."""
+    original = load(folder.file(recipe["parent"]))
+    m = from_bytes(folder.sent(recipe["mask"]), "L")
+    return lambda img: editing.place(original, img, m, tuple(recipe["box"]), fit_from(recipe["fit"]))
+
+
+def edit(a) -> dict:
+    folder = ImageFolder.open(a.monet, a.image)
+    old = folder.finished(a.version)
+    if not a.text.strip():
+        raise MonetError("Describe what the area looks like afterwards.")
+    img = load(folder.file(a.version))
+    m = editing.load_mask(a.mask, img.size)
+    editing.check(m)
+    box = editing.crop_box(m)
+    part, part_mask, f = editing.prepare(img, m, box)
+    more = [i for spec in a.ref for i in refs.resolve(a.monet, spec)]
+    inputs = [api.Input("picture", png_bytes(part), annotation="base_image"), api.Input("mask", png_bytes(part_mask), annotation="mask")]
+    req = api.Request("edit", inputs + more, roles.build_edit(more, a.text.strip()), "2K", thinking="medium")
+    if answer := ask_price(a, req, 1):
+        return answer
+    client = connect(a.monet)
+    recipe = {"view": old.get("view"), "note": a.note or a.text.strip(), "refs": a.ref, "fit": fitted(f), "box": box,
+              "mask": folder.keep_sent(png_bytes(m)), "parent": a.version}
+    return several(folder, client, req, recipe, 1, placing(folder, recipe), a.version)

@@ -216,6 +216,13 @@ class ImageFolder:
             raise MonetError(f'"{self.name}" has no version {id}. Versions: {known}.')
         return read_json(path)
 
+    def finished(self, id: str) -> dict:
+        """The recipe of a version that can be used further."""
+        r = self.recipe(id)
+        if r["state"] != "done" or not self.file(id).exists():
+            raise MonetError(f"There is no picture for {id}, so it cannot be used.")
+        return r
+
     def recipes(self) -> list[dict]:
         """All recipes, oldest first."""
         found = []

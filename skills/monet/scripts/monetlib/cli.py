@@ -36,6 +36,13 @@ def named_box(text: str) -> tuple[str, tuple[float, ...]]:
     return name.strip(), box(area)
 
 
+def shape(text: str) -> list[tuple[float, float]]:
+    try:
+        return [(float(x), float(y)) for x, y in (corner.split(",") for corner in text.split())]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'"{text}" is not a shape. It looks like "0.1,0.2 0.4,0.2 0.4,0.6".') from None
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="monet")
     commands = p.add_subparsers(dest="command", required=True)
@@ -84,6 +91,17 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--painted", action="store_true", help="a painted or drawn look")
     c.add_argument("--ref", action="append", default=[], metavar="PURPOSE=NAME[:FOR WHAT]",
                    help="mood=dusk, style=nachher, material=timber:the facade, object=trolley:the trolley by the door")
+
+    c = command("mask", "mark an area of a version, free")
+    c.add_argument("--version", type=version, required=True)
+    c.add_argument("--shape", type=shape, action="append", required=True, metavar="'X,Y X,Y X,Y'", help="corners as fractions")
+
+    c = command("edit", "change one area of a version", paid=True)
+    c.add_argument("--version", type=version, required=True)
+    c.add_argument("--mask", type=Path, required=True, help="white where something changes, same size as the image")
+    c.add_argument("--text", required=True, help="what the area looks like afterwards")
+    c.add_argument("--note", default="")
+    c.add_argument("--ref", action="append", default=[], metavar="PURPOSE=NAME:FOR WHAT", help="material or object")
 
     c = command("again", "make a version again from its recipe", paid=True)
     c.add_argument("--version", type=version, required=True)
