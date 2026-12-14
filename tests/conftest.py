@@ -1,0 +1,39 @@
+import socket
+import sys
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageDraw
+
+SCRIPTS = Path(__file__).parents[1] / "skills" / "monet" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch, tmp_path):
+    """No test reaches the internet, a real key or the real home folder."""
+    def refuse(*a, **k):
+        raise AssertionError("A test tried to go online")
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    home = tmp_path / "home"
+    home.mkdir()
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+
+
+def draw_house(size=(800, 600)):
+    w, h = size
+    img = Image.new("RGB", size, "white")
+    d = ImageDraw.Draw(img)
+    line = max(1, w // 200)
+    d.rectangle((w // 4, h // 4, w * 3 // 4, h * 3 // 4), fill=(190, 190, 190), outline=(30, 30, 30), width=line)
+    for x in (w * 3 // 8, w * 9 // 16):
+        d.rectangle((x, h * 3 // 8, x + w // 12, h // 2), fill=(50, 60, 80))
+    return img
+
+
+@pytest.fixture
+def house():
+    return draw_house

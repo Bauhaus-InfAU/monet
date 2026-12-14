@@ -1,0 +1,2 @@
+-r skills/monet/scripts/requirements.txt
+pytest==9.2.0

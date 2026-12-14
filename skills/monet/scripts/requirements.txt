@@ -1,0 +1,4 @@
+google-genai==3.9.0
+pillow==13.0.0
+python-dotenv==1.2.4
+numpy==2.4.6
