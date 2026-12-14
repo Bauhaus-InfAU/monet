@@ -37,3 +37,23 @@ def draw_house(size=(800, 600)):
 @pytest.fixture
 def house():
     return draw_house
+
+
+@pytest.fixture
+def monet(tmp_path):
+    p = tmp_path / "Büro Süd" / "monet"
+    p.mkdir(parents=True)
+    return p
+
+
+@pytest.fixture
+def view_file(tmp_path):
+    p = tmp_path / "capture.png"
+    draw_house((1500, 2000)).save(p)
+    return p
+
+
+@pytest.fixture
+def folder(monet, view_file):
+    from monetlib.store import ImageFolder
+    return ImageFolder.create(monet, "pond", view=view_file)

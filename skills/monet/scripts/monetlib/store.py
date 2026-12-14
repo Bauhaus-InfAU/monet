@@ -1,0 +1,238 @@
+"""One folder per image: brief, view, versions and, in _work/, a recipe for every version."""
+import hashlib
+import json
+import os
+import re
+import tempfile
+import time
+import unicodedata
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+
+from .errors import MonetError
+from .images import load, save_png
+
+RESERVED = {"_shared", "_old", "prompts", "results", "starters", "references", "context", "images"}
+MARKER = "<!-- history, written by monet -->"
+HEADING = "## History"
+ID = re.compile(r"(layers_)?v(\d+)(_\d+k)?(_\d+)?")
+
+
+def slug(name: str) -> str:
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        name = unicodedata.normalize("NFC", name).lower().replace(a, b)
+    name = unicodedata.normalize("NFD", name)
+    name = "".join(c for c in name if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9_]+", "-", name).strip("-")
+
+
+def replace_file(path: Path, data: bytes) -> None:
+    """Write a complete file or none. Windows blocks files that are open elsewhere, so try a few times."""
+    fd, tmp = tempfile.mkstemp(suffix=".tmp", dir=path.parent)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    for attempt in range(5):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 4:
+                Path(tmp).unlink(missing_ok=True)
+                raise MonetError(f"This file is open in another program, please close it: {path}") from None
+            time.sleep(0.1)
+
+
+def write_json(path: Path, data: dict) -> None:
+    replace_file(path, json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8"))
+
+
+@contextmanager
+def lock(path: Path, wait: float = 10, stale: float = 120):
+    end = time.monotonic() + wait
+    while True:
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except (FileExistsError, PermissionError):
+            try:
+                if time.time() - path.stat().st_mtime > stale:
+                    path.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                pass
+            if time.monotonic() > end:
+                raise MonetError(f"Another monet run is still busy here. If none is running, delete {path}") from None
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
+class ImageFolder:
+    def __init__(self, monet: Path, name: str):
+        self.name = name
+        self.path = Path(monet) / name
+        self.work = self.path / "_work"
+        self.brief_file = self.path / "brief.md"
+
+    @classmethod
+    def create(cls, monet: Path, name: str, view: Path | None = None, branched_from: dict | None = None,
+               start_after: int = 0) -> "ImageFolder":
+        clean = slug(name)
+        if not clean or clean in RESERVED or clean.startswith("_"):
+            raise MonetError(f'"{name}" cannot be used as a name for an image. Please choose another one.')
+        folder = cls(monet, clean)
+        if folder.path.exists():
+            raise MonetError(f'There is already an image called "{clean}".')
+        picture = load(view) if view else None          # a broken picture leaves no folder behind
+        (folder.work / "sent").mkdir(parents=True)
+        write_json(folder.work / "image.json", {"name": clean, "created": datetime.now().isoformat(timespec="seconds"),
+                                                "branched_from": branched_from, "start_after": start_after, "ratio": None})
+        if picture:
+            save_png(picture, folder.path / "view.png")
+        folder.set_brief("")
+        return folder
+
+    @classmethod
+    def open(cls, monet: Path, name: str) -> "ImageFolder":
+        folder = cls(monet, slug(name))
+        if not (folder.work / "image.json").is_file():
+            known = ", ".join(f.name for f in list_images(monet)) or "none yet"
+            raise MonetError(f'There is no image called "{name}". Images here: {known}.')
+        return folder
+
+    # image.json
+
+    def info(self) -> dict:
+        return json.loads((self.work / "image.json").read_text("utf-8"))
+
+    def set_info(self, **values) -> None:
+        with lock(self.work / ".lock"):
+            write_json(self.work / "image.json", self.info() | values)
+
+    # views
+
+    def _views(self) -> list[str]:
+        found = [(int(m[1] or 1), p.name) for p in self.path.glob("view*.png")
+                 if (m := re.fullmatch(r"view(?:_(\d+))?\.png", p.name))]
+        return [name for _, name in sorted(found)]
+
+    def current_view(self) -> str | None:
+        return (self._views() or [None])[-1]
+
+    def add_view(self, path: Path) -> str:
+        last = self.current_view()
+        number = int(re.search(r"\d+", last)[0]) if last and last != "view.png" else 1
+        name = f"view_{number + 1}.png" if last else "view.png"
+        save_png(load(path), self.path / name)
+        return name
+
+    # brief and history
+
+    def _split(self) -> tuple[str, str]:
+        """Brief and history. Also works when someone deleted the marker or saved with Windows line endings."""
+        if not self.brief_file.exists():
+            return "", ""
+        text = self.brief_file.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+        m = re.search(rf"^(?:{re.escape(MARKER)}|{re.escape(HEADING)}[ \t]*$)", text, re.M)
+        return (text[:m.start()].strip(), text[m.start():].strip()) if m else (text.strip(), "")
+
+    def brief(self) -> str:
+        return self._split()[0]
+
+    def _write_brief(self, brief: str, history: str) -> None:
+        replace_file(self.brief_file, (brief.strip() + "\n\n" + (history or f"{MARKER}\n{HEADING}") + "\n").encode("utf-8"))
+
+    def set_brief(self, text: str) -> None:
+        with lock(self.work / ".lock"):
+            self._write_brief(text, self._split()[1])
+
+    def write_history(self) -> None:
+        with lock(self.work / ".lock"):
+            lines = []
+            for r in reversed(self.recipes()):
+                if r["state"] != "done":
+                    continue
+                source = r.get("parent") or ("from the view" if r.get("view", self.current_view()) else "from the brief")
+                line = f"- **{r['id']}:** " + ", ".join(x for x in (source, r.get("note")) if x)
+                if r.get("status") == "favourite":
+                    line += ". Favourite"
+                elif r.get("status") == "rejected":
+                    line += ". Rejected" + (f": {r['reason']}" if r.get("reason") else "")
+                lines.append(line)
+            self._write_brief(self._split()[0], "\n".join([MARKER, HEADING, "", *lines]).strip())
+
+    # versions
+
+    def file(self, id: str) -> Path:
+        return self.path / id if id.startswith("layers_") else self.path / f"{self.name}_{id}.png"
+
+    def _highest(self) -> int:
+        names = [p.stem for p in self.work.glob("*.json")]
+        names += [p.stem[len(self.name) + 1:] for p in self.path.glob(f"{self.name}_v*.png")]
+        return max([int(m[2]) for n in names if (m := ID.fullmatch(n))] + [self.info()["start_after"]])
+
+    def reserve(self, operation: str, parent: str | None = None, size: str | None = None, number: int | None = None) -> str:
+        """Take a free id. The recipe file is the claim, so parallel runs never get the same one."""
+        if operation in ("enlarge", "layers"):
+            base = f"layers_{parent}" if operation == "layers" else f"{parent}_{size.lower()}"
+            candidates = (base if n == 1 else f"{base}_{n}" for n in range(1, 1000))
+        elif number:
+            candidates = iter([f"v{number}"])
+        else:
+            start = self._highest() + 1
+            candidates = (f"v{n}" for n in range(start, start + 1000))
+        for id in candidates:
+            try:
+                with open(self.work / f"{id}.json", "x", encoding="utf-8") as f:
+                    json.dump({"id": id, "image": self.name, "time": datetime.now().isoformat(), "operation": operation,
+                               "parent": parent, "state": "running"}, f)
+                return id
+            except FileExistsError:
+                continue
+        raise MonetError(f"There is already a version {id}.")
+
+    def save_recipe(self, id: str, recipe: dict) -> None:
+        path = self.work / f"{id}.json"
+        write_json(path, json.loads(path.read_text("utf-8")) | recipe)
+
+    def recipe(self, id: str) -> dict:
+        path = self.work / f"{id}.json"
+        if not ID.fullmatch(id) or not path.is_file():
+            known = ", ".join(r["id"] for r in self.recipes() if r["state"] == "done") or "none yet"
+            raise MonetError(f'"{self.name}" has no version {id}. Versions: {known}.')
+        return json.loads(path.read_text("utf-8"))
+
+    def recipes(self) -> list[dict]:
+        """All recipes, oldest first."""
+        found = []
+        for p in self.work.glob("*.json"):
+            if m := ID.fullmatch(p.stem):
+                try:
+                    found.append((json.loads(p.read_text("utf-8")), int(m[2])))
+                except json.JSONDecodeError:        # another run is just claiming this number
+                    continue
+        return [r for r, n in sorted(found, key=lambda x: (x[0]["time"], x[1]))]
+
+    def set_status(self, id: str, status: str, reason: str = "") -> None:
+        self.recipe(id)
+        self.save_recipe(id, {"status": status, "reason": reason})
+        self.write_history()
+
+    # sent pictures
+
+    def keep_sent(self, data: bytes) -> str:
+        name = hashlib.sha256(data).hexdigest()[:12] + ".png"
+        path = self.work / "sent" / name
+        if not path.exists():
+            replace_file(path, data)
+        return name
+
+    def sent(self, name: str) -> bytes:
+        return (self.work / "sent" / name).read_bytes()
+
+
+def list_images(monet: Path) -> list[ImageFolder]:
+    return [ImageFolder(monet, p.parent.parent.name) for p in sorted(Path(monet).glob("*/_work/image.json"))]
