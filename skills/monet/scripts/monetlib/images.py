@@ -3,6 +3,7 @@ import io
 import math
 import os
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from PIL import Image, ImageOps
 from .errors import MonetError
 from .settings import RATIOS
 
+PAUSE = 0.05        # seconds between two tries to replace a file
 Box = tuple[float, float, float, float]     # x, y, width, height as fractions of the picture
 
 
@@ -36,6 +38,18 @@ def png_bytes(img: Image.Image) -> bytes:
     return b.getvalue()
 
 
+def swap(tmp: str, path: Path) -> None:
+    """Put a finished file in its place. Windows refuses while another program has the old one open, so try for a second."""
+    for attempt in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise MonetError(f"This file is open in another program, please close it: {path}") from None
+            time.sleep(PAUSE)
+
+
 def save_png(img: Image.Image, path: Path) -> None:
     """Write a complete file or none."""
     path = Path(path)
@@ -43,7 +57,7 @@ def save_png(img: Image.Image, path: Path) -> None:
     try:
         with os.fdopen(fd, "wb") as f:
             img.save(f, "PNG")
-        os.replace(tmp, path)
+        swap(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

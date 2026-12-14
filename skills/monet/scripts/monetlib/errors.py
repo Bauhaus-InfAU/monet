@@ -4,6 +4,7 @@
 class MonetError(Exception):
     """Something the user can put right. Nothing was sent."""
     exit_code = 2
+    details: dict = {}
 
 
 class NeedsYes(MonetError):
@@ -14,3 +15,8 @@ class NeedsYes(MonetError):
 class ApiFailed(MonetError):
     """Google did not deliver an image."""
     exit_code = 4
+
+
+class AfterPayment(MonetError):
+    """Google delivered and was paid, but something went wrong afterwards."""
+    exit_code = 5

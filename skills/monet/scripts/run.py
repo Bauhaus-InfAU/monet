@@ -26,6 +26,21 @@ def build(venv, requirements):
                     "-r", str(requirements)], check=True)
 
 
+def take(file):
+    """Lock a file. The system frees the lock when this process ends, also when it is killed."""
+    file.seek(0)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
 def ensure_env(data, requirements):
     """The environment's Python. Builds it on first use and after the requirements changed."""
     venv = data / "venv"
@@ -38,27 +53,17 @@ def ensure_env(data, requirements):
     if ready():
         return python_in(venv)
     data.mkdir(parents=True, exist_ok=True)
-    lock = data / ".setup-lock"
-    end = time.time() + WAIT
-    while True:
-        try:
-            os.close(os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
-        except (FileExistsError, PermissionError):
-            if ready():
-                return python_in(venv)
-            if time.time() > end:
-                raise RuntimeError("Another run has been setting up monet for 5 minutes. "
-                                   "If none is running, delete " + str(lock))
+    with open(str(data / ".setup-lock"), "a+") as lock:
+        end = time.time() + WAIT
+        while not take(lock):
+            if time.time() >= end:
+                raise RuntimeError("Another run is still setting up monet. Please try again in a few minutes.")
             time.sleep(1)
-    try:
         if not ready():
             print("Setting up monet once. This takes a minute or two.", flush=True)
             shutil.rmtree(str(venv), ignore_errors=True)
             build(venv, requirements)
             mark.write_text(wanted)             # last, so that an interrupted setup is repeated
-    finally:
-        lock.unlink()
     return python_in(venv)
 
 
@@ -72,7 +77,8 @@ def main(argv):
     try:
         python = ensure_env(Path(argv[1]), HERE / "requirements.txt")
     except subprocess.CalledProcessError:
-        print("Monet could not install its libraries. Is there an internet connection? The lines above say more.")
+        print("Monet could not install its libraries. Either there is no internet connection, or this Python (%d.%d) is "
+              "newer than monet knows. Python 3.11 to 3.15 work. The lines above say more." % tuple(sys.version_info[:2]))
         return 2
     except RuntimeError as e:
         print(e)

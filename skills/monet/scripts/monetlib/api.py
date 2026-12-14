@@ -1,11 +1,11 @@
 """The only module that talks to Google."""
 import base64
-import re
 import time
 from dataclasses import dataclass, field
 
 from .errors import ApiFailed
-from .money import actual
+from .key import hide
+from .money import actual, estimate
 from .settings import API_VERSION, MODEL, TIMEOUT_MS
 
 
@@ -72,7 +72,7 @@ def client(key: str):
 
 def _explain(e: Exception) -> str:
     code = getattr(e, "status_code", None) or getattr(e, "code", None)
-    said = re.sub(r"AIza[\w-]+", "[key]", str(e))[:300]
+    said = hide(str(e))[:300]
     if code == 404:
         return f'Google does not know the model "{MODEL}". It is set in settings.py. Google says: {said}'
     if code in (401, 403) or "api key" in said.lower():
@@ -80,7 +80,7 @@ def _explain(e: Exception) -> str:
     if code == 429:
         return f"The limit of this API key is used up for now. Google says: {said}"
     if code is None:
-        return f"There was no connection to Google, or it broke off. The call was not repeated. ({type(e).__name__}: {said})"
+        return f"There was no connection to Google, or it broke off. The call was not repeated. If it broke off, it may have been charged. ({type(e).__name__}: {said})"
     return f"Google could not make the image. The call was not repeated. Google says: {said}"
 
 
@@ -93,7 +93,12 @@ def send(client, req: Request) -> Reply:
     parts = [p for s in r.steps or [] if s.type == "model_output" for p in s.content or []]
     images = [p.data if isinstance(p.data, bytes) else base64.b64decode(p.data) for p in parts if p.type == "image" and p.data]
     text = " ".join(p.text for p in parts if p.type == "text" and p.text)
-    usage = r.usage.model_dump(mode="json") if r.usage else {}
+    usage, cost = {}, estimate(req.operation, req.size, len(images)) if images else 0
+    try:                                    # never lose a paid picture over its price
+        usage = r.usage.model_dump(mode="json") if r.usage else {}
+        cost = actual(usage, req.size, len(images))
+    except Exception:
+        pass
     if not images:
         raise ApiFailed("Google answered without an image" + (f': "{text[:300]}"' if text else ". No reason was given."))
-    return Reply(images, text, usage, actual(usage, req.size, len(images)), round(time.monotonic() - start, 1))
+    return Reply(images, text, usage, cost, round(time.monotonic() - start, 1))

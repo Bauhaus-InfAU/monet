@@ -163,3 +163,48 @@ def test_file_that_is_blocked_for_a_moment_is_read_anyway(folder, monkeypatch):
     monkeypatch.setattr(Path, "read_text", read_text)
     assert folder.recipe("v1")["state"] == "done" and len(folder.recipes()) == 1 and folder.info()["name"] == "pond"
     assert folder.reserve("make") == "v2"
+
+
+def test_own_history_heading_in_the_brief_is_kept(folder):
+    text = "Task: A calm evening.\n\n## History\nThe mill was built in 1890.\n\nWatch:\n- The path is empty."
+    done(folder)
+    folder.set_brief(text)
+    folder.write_history()
+    folder.write_history()
+    assert folder.brief() == text and "1890" in folder.brief_file.read_text("utf-8")
+
+
+def test_text_below_the_history_is_moved_into_the_brief(folder):
+    folder.set_brief("Task: A calm evening.")
+    done(folder)
+    folder.write_history()
+    with open(folder.brief_file, "a", encoding="utf-8") as f:
+        f.write("\nPlease add fog.\n")
+    folder.write_history()
+    t = folder.brief_file.read_text("utf-8")
+    assert folder.brief() == "Task: A calm evening.\n\nPlease add fog." and t.index("fog") < t.index("## History")
+
+
+def test_history_without_marker_and_heading_is_not_sent(folder):
+    folder.set_brief("Task: A calm evening.")
+    done(folder)
+    folder.write_history()
+    raw = [l for l in folder.brief_file.read_text("utf-8").splitlines() if not l.startswith(("<!--", "## "))]
+    folder.brief_file.write_text("\n".join(raw), "utf-8")
+    assert folder.brief() == "Task: A calm evening."
+    folder.write_history()
+    assert folder.brief_file.read_text("utf-8").count("**v1:**") == 1
+
+
+def test_note_with_several_lines_stays_one_line(folder):
+    done(folder, note="warmer\nand\n\nhazy")
+    folder.set_status("v1", "rejected", "too\ndark")
+    folder.write_history()
+    assert "from the view, warmer and hazy. Rejected: too dark\n" in folder.brief_file.read_text("utf-8")
+    assert folder.brief() == ""
+
+
+@pytest.mark.parametrize("encoding", ["cp1252", "utf-16", "utf-8-sig"])
+def test_brief_in_other_encodings(folder, encoding):
+    folder.brief_file.write_bytes("Task: Trüber Abend über dem Fluß.".encode(encoding))
+    assert folder.brief() == "Task: Trüber Abend über dem Fluß."

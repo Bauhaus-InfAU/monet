@@ -3,14 +3,15 @@ import platform
 import time
 from dataclasses import asdict
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 
 from PIL import Image
 
 from . import api, edit as editing, layers as taking_apart, refs, roles
-from .errors import ApiFailed, MonetError
+from .errors import AfterPayment, ApiFailed, MonetError
 from .images import Fit, fit, from_bytes, load, pad, pixel_box, png_bytes, save_png, shrink, shrink_pixels, unpad
-from .key import find_key
+from .key import find_key, hint
 from .money import estimate, guard, in_words
 from .settings import MAX_2K_PIXELS, MAX_LAYERS, MAX_VIEW_SIDE, MIN_PIXELS_FOR_8K, MODEL, PIXELS
 from .store import ImageFolder, default_version, list_images, rename as rename_folder, slug
@@ -23,7 +24,7 @@ def connect(monet: Path):
     if not found:
         raise MonetError("There is no Google API key yet. Get one at https://aistudio.google.com/apikey and write it as "
                          f"GEMINI_API_KEY=... into a file called .env in the project folder, or for all projects into "
-                         f"{Path.home() / '.monet' / '.env'}.")
+                         f"{Path.home() / '.monet' / '.env'}. {hint(monet)}".strip())
     return api.client(found[0])
 
 
@@ -32,6 +33,7 @@ def connect(monet: Path):
 def check(a) -> dict:
     found = find_key(a.monet)
     return {"python": platform.python_version(), "key": f"found in {found[1]}" if found else "missing",
+            **({} if found else {"hint": hint(a.monet)}),
             "project": (a.monet / "_shared" / "project.md").is_file()}
 
 
@@ -101,12 +103,14 @@ def rename(a) -> dict:
 def list_all(a) -> dict:
     images = []
     for folder in list_images(a.monet):
-        done = [r for r in folder.recipes() if r["state"] == "done"]
+        recipes = folder.recipes()
+        done = [r for r in recipes if r["state"] == "done"]
         images.append({
             "name": folder.name, "view": folder.current_view(), "branched_from": folder.info()["branched_from"],
             "default": default_version(folder) if done else None,
             "versions": [{k: r.get(k) or ("" if k in ("note", "status") else None) for k in ("id", "operation", "parent", "note", "status")}
-                         for r in done]})
+                         for r in done],
+            "unfinished": [{k: r.get(k) for k in ("id", "state", "error")} for r in recipes if r["state"] != "done"]})
     return {"images": images}
 
 
@@ -132,8 +136,13 @@ def ask_price(a, req: api.Request, outputs: int, calls: int = 1) -> dict | None:
     return None
 
 
-def run(folder: ImageFolder, client, id: str, req: api.Request, recipe: dict) -> api.Reply:
-    """One paid call. The recipe is written before and after, so a failed call is on record too."""
+@contextmanager
+def paid_call(folder: ImageFolder, client, id: str, req: api.Request, recipe: dict):
+    """One paid call. Inside the `with` the result is worked on and saved.
+
+    The recipe is written before and after, so a failed call is on record too. Google's pictures stay in _work/ until
+    everything is saved. If something goes wrong in between, the picture is not lost and nobody has to pay again.
+    """
     folder.save_recipe(id, {
         "view": folder.current_view(), "note": "", "status": "", "reason": "", **recipe,
         "model": MODEL, "size": req.size, "ratio": req.ratio, "thinking": req.thinking, "transparent": req.transparent,
@@ -145,30 +154,67 @@ def run(folder: ImageFolder, client, id: str, req: api.Request, recipe: dict) ->
     except ApiFailed as e:
         folder.save_recipe(id, {"state": "failed", "error": str(e)})
         raise
-    folder.save_recipe(id, {"cost": reply.cost, "tokens": reply.usage, "seconds": reply.seconds})
-    return reply
+    kept = []
+    try:
+        for n, data in enumerate(reply.images):
+            path = folder.work / f"{id}_raw_{n}.png"
+            path.write_bytes(data)
+            kept.append(path)
+        folder.save_recipe(id, {"cost": reply.cost, "tokens": reply.usage, "seconds": reply.seconds})
+        yield reply
+    except Exception as e:
+        try:
+            folder.save_recipe(id, {"state": "unsaved", "error": str(e)})
+        except Exception:
+            pass
+        error = AfterPayment(f"{id} was made and paid ({in_words(reply.cost)}), but could not be saved as usual. {e} "
+                             + (f"Google's picture is kept: {', '.join(map(str, kept))}" if kept else "The picture could not be kept."))
+        error.details = {"kept": [str(p) for p in kept], "cost": reply.cost}
+        raise error from e
+    for path in kept:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def note_in_history(folder: ImageFolder) -> dict:
+    """The picture is safe by now, so a history that cannot be written is only a warning."""
+    try:
+        folder.write_history()
+        return {}
+    except (MonetError, OSError) as e:
+        return {"warning": f"The history in brief.md could not be updated. The next run does that. {e}"}
 
 
 def finish(folder: ImageFolder, id: str, img, reply: api.Reply) -> dict:
-    save_png(img, folder.file(id))
+    file = folder.file(id)
+    if file.exists():
+        raise MonetError(f"In the meantime someone put a file there: {file}")
+    save_png(img, file)
     folder.save_recipe(id, {"state": "done"})
-    folder.write_history()
-    print(f"{id} is ready after {reply.seconds:.0f} seconds, {in_words(reply.cost)}: {folder.file(id)}", flush=True)
-    return {"id": id, "file": str(folder.file(id)), "cost": reply.cost}
+    print(f"{id} is ready after {reply.seconds:.0f} seconds, {in_words(reply.cost)}: {file}", flush=True)
+    return {"id": id, "file": str(file), "cost": reply.cost, **note_in_history(folder)}
 
 
 def several(folder: ImageFolder, client, req: api.Request, recipe: dict, count: int, place: Callable, parent: str | None = None) -> dict:
     """Same request several times. `place` turns Google's picture into the result. Stops at the first error, keeps what is there."""
     made = []
     for _ in range(count):
-        id = folder.reserve(req.operation, parent=parent)
         try:
-            reply = run(folder, client, id, req, recipe)
-        except ApiFailed as e:
-            e.details = {"images": made, "cost": round(sum(i["cost"] for i in made), 4)}
-            raise
-        made.append(finish(folder, id, place(from_bytes(reply.images[-1])), reply))
-    return {"images": made, "cost": round(sum(i["cost"] for i in made), 4)}
+            id = folder.reserve(req.operation, parent=parent)
+            with paid_call(folder, client, id, req, recipe) as reply:
+                made.append(finish(folder, id, place(from_bytes(reply.images[-1])), reply))
+        except Exception as e:
+            if not made and not isinstance(e, MonetError):
+                raise
+            error = e if isinstance(e, (ApiFailed, AfterPayment)) or not made else AfterPayment(str(e))     # earlier images were paid
+            details = getattr(e, "details", {})
+            cost = sum(i["cost"] for i in made) + details.get("cost", 0)
+            error.details = details | {"images": made, "cost": round(cost, 4)}
+            raise error from e
+    warning = next((i["warning"] for i in made if "warning" in i), None)
+    return {"images": made, "cost": round(sum(i["cost"] for i in made), 4), **({"warning": warning} if warning else {})}
 
 
 def fitted(f: Fit | None) -> dict | None:
@@ -319,13 +365,15 @@ def enlarge(a) -> dict:
         take_in(folder, img, 1)
     new_id = folder.reserve("enlarge", parent=id, size=a.size)
     note = f"enlarged to {a.size}"
-    reply = run(folder, client, new_id, req, {"view": old.get("view"), "note": note})
-    large = from_bytes(reply.images[-1])
-    answer = {}
-    if abs(large.width / large.height / (img.width / img.height) - 1) > 0.01:
-        answer["warning"] = f"The proportions differ from {id}. Please compare the two."
-        folder.save_recipe(new_id, {"note": f"{note}, the proportions differ from {id}"})
-    return {"images": [finish(folder, new_id, large, reply)], "cost": reply.cost, **answer}
+    warnings = []
+    with paid_call(folder, client, new_id, req, {"view": old.get("view"), "note": note}) as reply:
+        large = from_bytes(reply.images[-1])
+        if abs(large.width / large.height / (img.width / img.height) - 1) > 0.01:
+            warnings.append(f"The proportions differ from {id}. Please compare the two.")
+            folder.save_recipe(new_id, {"note": f"{note}, the proportions differ from {id}"})
+        image = finish(folder, new_id, large, reply)
+    warnings += [image["warning"]] if "warning" in image else []
+    return {"images": [image], "cost": reply.cost, **({"warning": " ".join(warnings)} if warnings else {})}
 
 
 def layers(a) -> dict:
@@ -362,45 +410,41 @@ def layers(a) -> dict:
     client = connect(a.monet)
     new_id = folder.reserve("layers", parent=id)
     note = f"{a.mode}: {', '.join(labels)}"
-    reply = run(folder, client, new_id, req, {"view": old.get("view"), "note": note, "fit": fitted(f), "area": a.area})
-    raw = [folder.work / f"{new_id}_raw_{n}.png" for n in range(len(reply.images))]
-    for path, data in zip(raw, reply.images):           # paid for, so keep them until everything is done
-        path.write_bytes(data)
+    recipe = {"view": old.get("view"), "note": note, "fit": fitted(f), "area": a.area}
+    target = folder.file(new_id)
 
     def in_place(data: bytes):
         full = Image.new("RGBA", img.size, (0, 0, 0, 0))
         full.paste(unpad(from_bytes(data, "RGBA"), f).resize((spot[2] - spot[0], spot[3] - spot[1]), Image.LANCZOS), spot[:2])
         return full
 
-    pictures, warnings, answer = [in_place(data) for data in reply.images], [], {}
-    if len(pictures) != wanted:
-        warnings.append(f"Google returned {len(pictures)} instead of {wanted} layers, so they are only numbered.")
-        names = [f"{n}_layer" for n in range(len(pictures))]
-    else:
-        names = [f"{n}_{slug(label)}" for n, label in enumerate((["background"] if splitting else []) + labels, 0 if splitting else 1)]
-        for label, picture in zip(labels, pictures[splitting:]):
-            lowest, highest = picture.getchannel("A").getextrema()
-            if highest == 0:
-                warnings.append(f"{label} is empty.")
-            elif lowest == 255 and not a.area:
-                warnings.append(f"{label} has no transparent background.")
-        if splitting:
-            save_png(pictures[0].convert("RGB"), folder.work / f"{new_id}_background.png")
-            pictures[0] = taking_apart.clean_background(img, pictures[0], pictures[1:]).convert("RGBA")
-            share = taking_apart.changed_share(img, taking_apart.stack(pictures))
-            answer["changed_percent"] = round(100 * share, 1)
-            print(f"{100 * share:.1f}% of the stacked picture differs visibly from {id}.")
+    with paid_call(folder, client, new_id, req, recipe) as reply:
+        pictures, warnings, answer = [in_place(data) for data in reply.images], [], {}
+        if len(pictures) != wanted:
+            warnings.append(f"Google returned {len(pictures)} instead of {wanted} layers, so they are only numbered.")
+            names = [f"{n}_layer" for n in range(len(pictures))]
+        else:
+            names = [f"{n}_{slug(label)}" for n, label in enumerate((["background"] if splitting else []) + labels, 0 if splitting else 1)]
+            for label, picture in zip(labels, pictures[splitting:]):
+                lowest, highest = picture.getchannel("A").getextrema()
+                if highest == 0:
+                    warnings.append(f"{label} is empty.")
+                elif lowest == 255 and not a.area:
+                    warnings.append(f"{label} has no transparent background.")
+            if splitting:
+                save_png(pictures[0].convert("RGB"), folder.work / f"{new_id}_background.png")
+                pictures[0] = taking_apart.clean_background(img, pictures[0], pictures[1:]).convert("RGBA")
+                share = taking_apart.changed_share(img, taking_apart.stack(pictures))
+                answer["changed_percent"] = round(100 * share, 1)
+                print(f"{100 * share:.1f}% of the stacked picture differs visibly from {id}.")
 
-    target = folder.file(new_id)
-    target.mkdir(exist_ok=True)
-    for name, picture in zip(names, pictures):
-        save_png(picture.resize(a.canvas, Image.LANCZOS) if a.canvas else picture, target / f"{name}.png")
-    look = folder.work / f"{new_id}_sheet.jpg"
-    taking_apart.sheet(dict(zip(names, pictures))).save(look, quality=88)
-    folder.save_recipe(new_id, {"state": "done", "warnings": warnings, **answer})
-    folder.write_history()
-    for path in raw:
-        path.unlink()
+        target.mkdir()
+        for name, picture in zip(names, pictures):
+            save_png(picture.resize(a.canvas, Image.LANCZOS) if a.canvas else picture, target / f"{name}.png")
+        look = folder.work / f"{new_id}_sheet.jpg"
+        taking_apart.sheet(dict(zip(names, pictures))).save(look, quality=88)
+        folder.save_recipe(new_id, {"state": "done", "warnings": warnings, **answer})
+    warnings += note_in_history(folder).values()
     if warnings:
         answer["warning"] = " ".join(warnings)
     return {"id": new_id, "folder": str(target), "files": [f"{n}.png" for n in names], "sheet": str(look), "cost": reply.cost, **answer}

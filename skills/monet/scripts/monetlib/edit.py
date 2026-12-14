@@ -78,8 +78,15 @@ def prepare(img: Image.Image, m: Image.Image, box: tuple[int, int, int, int]) ->
 
 def put_back(original: Image.Image, changed: Image.Image, m: Image.Image) -> Image.Image:
     """The change inside the mask, with a narrow soft edge that lies completely inside it."""
-    blurred = m.filter(ImageFilter.GaussianBlur(max(2, 0.001 * max(m.size))))
-    share = ImageChops.darker(blurred.point(lambda v: max(0, 2 * v - 255)), m)
+    radius = max(2, 0.001 * max(m.size))
+    area = m.histogram()[255]
+    while True:
+        blurred = m.filter(ImageFilter.GaussianBlur(radius)) if radius >= 0.5 else m
+        share = ImageChops.darker(blurred.point(lambda v: max(0, 2 * v - 255)), m)
+        kept = sum(v * n for v, n in enumerate(share.histogram())) / 255
+        if blurred is m or (kept >= 0.5 * area and share.getextrema()[1] == 255):
+            break
+        radius /= 2                 # the soft edge would swallow a thin area
     return Image.composite(changed, original, share)
 
 

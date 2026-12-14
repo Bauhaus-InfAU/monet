@@ -88,3 +88,15 @@ def test_no_pictures_or_local_paths():
         text = f.read_text("utf-8")
         assert not re.search(r"[A-Z]:[\\/]+(Users|Work)\b", text) or f.name == "test_plugin.py", f
         assert not re.search(r"AIza[0-9A-Za-z_-]{30}", text), f
+
+
+@pytest.mark.parametrize("file", ["README.md", "skills/monet/references/setup.md"])
+def test_privacy_note_is_complete(file):
+    text = (ROOT / file).read_text("utf-8").split("## What goes to Google")[1].split("\n## ")[0]
+    for word in ("view", "brief", "sketch", "reference", "mask", "marked copy", "version", "enlarge"):
+        assert word in text, word
+
+
+def test_exit_codes_are_explained():
+    rows = re.findall(r"^\| (\d) \|", TEXTS[0].read_text("utf-8"), re.M)
+    assert rows == ["0", "1", "2", "3", "4", "5"]

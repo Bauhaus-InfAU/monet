@@ -14,16 +14,19 @@ In this text `monet <command> ...` stands for:
 
     python "${CLAUDE_SKILL_DIR}/scripts/run.py" --data "${CLAUDE_PLUGIN_DATA}" <command> --monet "<monet folder>" ...
 
-- `python3` where `python` is missing. Allow 10 minutes per call. The first call sets monet up and takes a minute or two.
+- Where `python` is missing, use `python3`, or `py -3` on Windows. Allow 10 minutes per call. The first call sets monet up and takes a minute or two.
+- Start runs of more than 4 images, layers and 8K in the background and wait for their end. A run that is cut off in the middle may already be paid.
 - The monet folder is called `monet` and lies in the project. Use an existing one if there is one, otherwise create it in the project's main folder.
-- The last line of every answer is JSON. The lines above it are for people.
+- The last line of an answer is JSON. The lines above it are for people. Without JSON, monet did not start, and the text says why.
 
 | Exit code | Meaning | What you do |
 |---|---|---|
 | 0 | Done | Go on |
+| 1 | A fault in monet itself | Show the message. Look at `list` before anything else |
 | 2 | Something is missing or not possible. Nothing was sent, nothing was paid | Put it right. If only the user can, tell them |
 | 3 | This run costs enough to ask first | Tell the user the price and what they get. After their yes, repeat with `--approved` and the amount they agreed to |
 | 4 | Google did not deliver | Show the message. Images made before the error are listed and kept. Ask before trying again |
+| 5 | Paid, but something went wrong afterwards | Do not run it again. Show the images that were made, the files under `kept` and the cost. Then ask how to go on |
 
 `--approved` always repeats an amount the user said yes to in this conversation.
 
@@ -78,6 +81,7 @@ monet again --image pond --version v7
 monet list
 ```
 
+- **Unfinished versions** are in `list` too: `failed` at Google, `unsaved` after payment, or `running`, which means still working or cut off. Google's picture of an unsaved or cut-off version, if it arrived, lies in `_work/` as `v7_raw_0.png`.
 - **Adjusting** sends only `--text`, not the brief. Name the change and nothing else. If it should last, write it into the brief as well.
 - **Sketch and brief name the same place.** If the sketch shows a woman on the paving, the brief says "where the sketch shows her" and no other position.
 - **Old projects** with `prompts/` and `results/` stay as they are. To continue an old picture: `monet new` with `--view`, `--import OLD.png`, `--as v7` and `--start-after` with the highest old number.

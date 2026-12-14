@@ -3,10 +3,12 @@ import argparse
 import json
 import re
 import sys
+import traceback
 from pathlib import Path
 
 from . import actions
 from .errors import MonetError
+from .key import hide
 from .refs import PURPOSES
 from .settings import RATIOS
 
@@ -164,6 +166,10 @@ def main(argv: list[str] | None = None) -> int:
         print(e)
         print(json.dumps({"error": str(e), **getattr(e, "details", {})}, ensure_ascii=False))
         return e.exit_code
+    except Exception as e:
+        print(hide(traceback.format_exc()), file=sys.stderr)
+        print(json.dumps({"error": f"A fault in monet itself: {type(e).__name__}: {hide(str(e))}"}, ensure_ascii=False))
+        return 1
     print(json.dumps(answer, ensure_ascii=False))
     return 0
 

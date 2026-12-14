@@ -11,12 +11,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .errors import MonetError
-from .images import load, save_png
+from .images import load, save_png, swap
 
 RESERVED = {"_shared", "_old", "prompts", "results", "starters", "references", "context", "images"}
 MARKER = "<!-- history, written by monet -->"
 HEADING = "## History"
 ID = re.compile(r"(layers_)?v(\d+)(_\d+k)?(_\d+)?")
+OWN_LINE = re.compile(r"- \*\*(layers_)?v\d+(_\d+k)?(_\d+)?:\*\* ")
+OWN_HEADING = re.compile(rf"^{re.escape(HEADING)}[ \t]*\n*(?={OWN_LINE.pattern}|\Z)", re.M)
 
 
 def slug(name: str) -> str:
@@ -28,19 +30,28 @@ def slug(name: str) -> str:
 
 
 def replace_file(path: Path, data: bytes) -> None:
-    """Write a complete file or none. Windows blocks files that are open elsewhere, so try a few times."""
+    """Write a complete file or none."""
     fd, tmp = tempfile.mkstemp(suffix=".tmp", dir=path.parent)
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-    for attempt in range(20):
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        swap(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def read_text(path: Path) -> str:
+    """Text as Windows editors save it: UTF-8, UTF-16 or the old Western encoding."""
+    data = path.read_bytes()
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = data.decode("utf-16", errors="replace")
+    else:
         try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if attempt == 19:
-                Path(tmp).unlink(missing_ok=True)
-                raise MonetError(f"This file is open in another program, please close it: {path}") from None
-            time.sleep(0.05)
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", errors="replace")
+    return text.replace("\r\n", "\n")
 
 
 def write_json(path: Path, data: dict) -> None:
@@ -147,19 +158,28 @@ class ImageFolder:
 
     # brief and history
 
-    def _split(self) -> tuple[str, str]:
-        """Brief and history. Also works when someone deleted the marker or saved with Windows line endings."""
+    def _split(self) -> tuple[str, list[str]]:
+        """The brief and the lines of the history.
+
+        People edit this file by hand. Everything that monet did not write itself belongs to the brief, wherever it stands,
+        and nothing that monet wrote does, even if the marker or the heading is gone.
+        """
         if not self.brief_file.exists():
-            return "", ""
-        text = self.brief_file.read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
-        m = re.search(rf"^(?:{re.escape(MARKER)}|{re.escape(HEADING)}[ \t]*$)", text, re.M)
-        return (text[:m.start()].strip(), text[m.start():].strip()) if m else (text.strip(), "")
+            return "", []
+        text = read_text(self.brief_file)
+        start = re.search(rf"^{re.escape(MARKER)}", text, re.M) or OWN_HEADING.search(text)
+        before, after = (text[:start.start()], text[start.start():]) if start else (text, "")
+        mine = [line for line in after.splitlines() if not OWN_LINE.match(line) and line.strip() not in (MARKER, HEADING)]
+        brief = [line for line in before.splitlines() if not OWN_LINE.match(line)]
+        history = [line for line in text.splitlines() if OWN_LINE.match(line)]
+        return "\n\n".join(p for p in ("\n".join(brief).strip(), "\n".join(mine).strip()) if p), history
 
     def brief(self) -> str:
         return self._split()[0]
 
-    def _write_brief(self, brief: str, history: str) -> None:
-        replace_file(self.brief_file, (brief.strip() + "\n\n" + (history or f"{MARKER}\n{HEADING}") + "\n").encode("utf-8"))
+    def _write_brief(self, brief: str, history: list[str]) -> None:
+        text = "\n".join([brief.strip(), "", MARKER, HEADING, *([""] if history else []), *history])
+        replace_file(self.brief_file, (text + "\n").encode("utf-8"))
 
     def set_brief(self, text: str) -> None:
         with lock(self.work / ".lock"):
@@ -172,13 +192,13 @@ class ImageFolder:
                 if r["state"] != "done":
                     continue
                 source = r.get("parent") or ("from the view" if r.get("view", self.current_view()) else "from the brief")
-                line = f"- **{r['id']}:** " + ", ".join(x for x in (source, r.get("note")) if x)
+                line = f"- **{r['id']}:** " + ", ".join(x for x in (source, " ".join((r.get("note") or "").split())) if x)
                 if r.get("status") == "favourite":
                     line += ". Favourite"
                 elif r.get("status") == "rejected":
-                    line += ". Rejected" + (f": {r['reason']}" if r.get("reason") else "")
+                    line += ". Rejected" + (f": {' '.join(r['reason'].split())}" if r.get("reason") else "")
                 lines.append(line)
-            self._write_brief(self._split()[0], "\n".join([MARKER, HEADING, "", *lines]).strip())
+            self._write_brief(self._split()[0], lines)
 
     # versions
 
@@ -201,6 +221,8 @@ class ImageFolder:
             start = self._highest() + 1
             candidates = (f"v{n}" for n in range(start, start + 1000))
         for id in candidates:
+            if self.file(id).exists():          # a file that someone put there by hand
+                continue
             try:
                 with open(self.work / f"{id}.json", "x", encoding="utf-8") as f:
                     json.dump({"id": id, "image": self.name, "time": datetime.now().isoformat(), "operation": operation,

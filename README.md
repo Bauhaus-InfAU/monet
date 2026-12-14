@@ -12,7 +12,7 @@ It is not made for plans, dimensioned drawings, diagrams or rule-based massing.
 
 ## Install
 
-You need [Claude Code](https://claude.com/claude-code) and [Python](https://www.python.org/downloads/) 3.11 or newer. In Claude Code, type these two lines one after the other:
+You need [Claude Code](https://claude.com/claude-code) and [Python](https://www.python.org/downloads/) 3.11 to 3.15. When you install Python on Windows, tick "Add python.exe to PATH". In Claude Code, type these two lines one after the other:
 
 ```
 /plugin marketplace add YegorGaidukov/monet
@@ -31,6 +31,8 @@ Plugins from this source do not update by themselves unless you turn it on: type
 ```
 GEMINI_API_KEY=your-key
 ```
+
+On Windows, Notepad may save the file as `.env.txt` without showing it. Choose "All files" as the file type when you save.
 
 To use the same key for all projects, put the file into a folder called `.monet` in your home folder instead. Do not paste the key into the conversation, and keep `.env` out of git.
 
@@ -68,7 +70,11 @@ Claude says the price before and after each run. It asks first for more than fou
 
 ## What goes to Google
 
-The view, the brief, your sketch, and the reference pictures used for that image. Monet asks Google not to store the request. The [terms of the Gemini API](https://ai.google.dev/gemini-api/terms) apply. Check with your client before you send pictures of confidential projects.
+- The view, the brief, the sketch and the reference pictures named for that image.
+- For an edit, an adjustment, layers or enlarging: the finished version, for an edit also the mask, for layers also a marked copy if there is one.
+- A picture of your own that you give to enlarge.
+
+Nothing else from your project is sent. Monet asks Google not to store the request. The [terms of the Gemini API](https://ai.google.dev/gemini-api/terms) apply. Check with your client before you send pictures of confidential projects.
 
 ## Good to know
 
