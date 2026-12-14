@@ -122,6 +122,11 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--note", default="")
     c.add_argument("--ref", action="append", default=[], metavar="PURPOSE=NAME:FOR WHAT", help="material or object")
 
+    c = command("enlarge", "enlarge a version, or any picture, for print", paid=True)
+    c.add_argument("--version", type=version, help="default: newest favourite, otherwise newest version")
+    c.add_argument("--file", type=Path, help="a picture from elsewhere, --image then names its new folder")
+    c.add_argument("--size", choices=("2K", "4K", "8K"), default="4K")
+
     c = command("again", "make a version again from its recipe", paid=True)
     c.add_argument("--version", type=version, required=True)
     return p

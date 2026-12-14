@@ -9,6 +9,8 @@ PRICE_IN = 1.50
 PRICE_THINK = 7.50
 PRICE_IMAGE = 30.0
 IMAGE_TOKENS = {"1K": 1120, "2K": 1680, "4K": 3780, "8K": 11340}
+PIXELS = {"2K": 4_000_000, "4K": 16_000_000, "8K": 64_000_000}      # roughly, for every proportion
+MIN_PIXELS_FOR_8K = 2_500_000    # a 2K picture that was cut back to the proportion of its view
 
 RATIOS = {name: int(name.split(":")[0]) / int(name.split(":")[1]) for name in (
     "1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9")}

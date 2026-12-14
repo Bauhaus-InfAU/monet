@@ -10,7 +10,7 @@ from .errors import ApiFailed, MonetError
 from .images import Fit, fit, from_bytes, load, pad, png_bytes, save_png, shrink, shrink_pixels, unpad
 from .key import find_key
 from .money import estimate, guard, in_words
-from .settings import MAX_2K_PIXELS, MAX_VIEW_SIDE, MODEL
+from .settings import MAX_2K_PIXELS, MAX_VIEW_SIDE, MIN_PIXELS_FOR_8K, MODEL, PIXELS
 from .store import ImageFolder, default_version, list_images, rename as rename_folder, slug
 
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
@@ -53,12 +53,17 @@ def new(a) -> dict:
         folder.set_info(ratio=a.ratio)
     answer = {"image": folder.name, "folder": str(folder.path), "brief": str(folder.brief_file)}
     if old:
-        id = folder.reserve("import", number=int(a.as_version.lstrip("v")))
-        save_png(old, folder.file(id))
-        folder.save_recipe(id, {"state": "done", "view": folder.current_view(), "note": "imported"})
-        folder.write_history()
-        answer["version"] = id
+        answer["version"] = take_in(folder, old, int(a.as_version.lstrip("v")))
     return answer
+
+
+def take_in(folder: ImageFolder, img, number: int) -> str:
+    """Save a picture that was not made here as a version."""
+    id = folder.reserve("import", number=number)
+    save_png(img, folder.file(id))
+    folder.save_recipe(id, {"state": "done", "view": folder.current_view(), "note": "imported"})
+    folder.write_history()
+    return id
 
 
 def set_view(a) -> dict:
@@ -279,3 +284,41 @@ def edit(a) -> dict:
     recipe = {"view": old.get("view"), "note": a.note or a.text.strip(), "refs": a.ref, "fit": fitted(f), "box": box,
               "mask": folder.keep_sent(png_bytes(m)), "parent": a.version}
     return several(folder, client, req, recipe, 1, placing(folder, recipe), a.version)
+
+
+def enlarge(a) -> dict:
+    """Google's own upscaling. Takes the picture as it is and no text."""
+    if a.file:
+        folder, id, old, img = None, "v1", {}, load(a.file)
+        if (a.monet / slug(a.image)).exists():
+            raise MonetError(f'There is already an image called "{slug(a.image)}".')
+    else:
+        folder = ImageFolder.open(a.monet, a.image)
+        id = a.version or default_version(folder)
+        old = folder.finished(id)
+        for r in folder.ancestors(id):
+            if r["operation"] == "enlarge":
+                raise MonetError(f"{id} comes from an enlarged picture. Enlarging twice lets it drift. "
+                                 f"Enlarge {r['parent']} directly to {a.size} instead.")
+        img = load(folder.file(id))
+    pixels = img.width * img.height
+    if pixels >= 0.9 * PIXELS[a.size]:
+        raise MonetError(f"This picture already has {img.width} x {img.height} pixels, which is about {a.size} or more.")
+    if a.size == "8K" and pixels < MIN_PIXELS_FOR_8K:
+        raise MonetError(f"8K needs a 2K picture. This one has only {img.width} x {img.height} pixels.")
+    req = api.Request("enlarge", [api.Input("picture", png_bytes(img))], None, a.size)
+    if answer := ask_price(a, req, 1):
+        return answer
+    client = connect(a.monet)
+    if folder is None:
+        folder = ImageFolder.create(a.monet, a.image)
+        take_in(folder, img, 1)
+    new_id = folder.reserve("enlarge", parent=id, size=a.size)
+    note = f"enlarged to {a.size}"
+    reply = run(folder, client, new_id, req, {"view": old.get("view"), "note": note})
+    large = from_bytes(reply.images[-1])
+    answer = {}
+    if abs(large.width / large.height / (img.width / img.height) - 1) > 0.01:
+        answer["warning"] = f"The proportions differ from {id}. Please compare the two."
+        folder.save_recipe(new_id, {"note": f"{note}, the proportions differ from {id}"})
+    return {"images": [finish(folder, new_id, large, reply)], "cost": reply.cost, **answer}
