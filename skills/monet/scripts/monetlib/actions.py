@@ -7,11 +7,11 @@ from pathlib import Path
 
 from . import api, edit as editing, refs, roles
 from .errors import ApiFailed, MonetError
-from .images import Fit, fit, from_bytes, load, pad, png_bytes, save_png, shrink, unpad
+from .images import Fit, fit, from_bytes, load, pad, png_bytes, save_png, shrink, shrink_pixels, unpad
 from .key import find_key
 from .money import estimate, guard, in_words
-from .settings import MAX_VIEW_SIDE, MODEL
-from .store import ImageFolder
+from .settings import MAX_2K_PIXELS, MAX_VIEW_SIDE, MODEL
+from .store import ImageFolder, default_version, list_images, rename as rename_folder, slug
 
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
 
@@ -63,6 +63,44 @@ def new(a) -> dict:
 
 def set_view(a) -> dict:
     return {"view": ImageFolder.open(a.monet, a.image).add_view(a.view)}
+
+
+def branch(a) -> dict:
+    """A new image that starts with a copy of brief and view."""
+    old = ImageFolder.open(a.monet, a.image)
+    recipe = old.finished(a.version) if a.version else None
+    end = slug(a.to).removeprefix(f"{old.name}_")
+    if not end:
+        raise MonetError(f'"{a.to}" cannot be used as a name for an image. Please choose another one.')
+    view = recipe.get("view") if recipe else old.current_view()
+    folder = ImageFolder.create(a.monet, f"{old.name}_{end}", view=old.path / view if view else None,
+                                branched_from={"image": old.name, "version": a.version})
+    folder.set_info(ratio=old.info()["ratio"])
+    folder.set_brief(old.brief())
+    return {"image": folder.name, "folder": str(folder.path), "brief": str(folder.brief_file)}
+
+
+def mark(a) -> dict:
+    status = "favourite" if a.favourite else "" if a.clear else "rejected"
+    ImageFolder.open(a.monet, a.image).set_status(a.version, status, a.rejected or "")
+    return {"version": a.version, "status": status}
+
+
+def rename(a) -> dict:
+    folder = rename_folder(a.monet, a.image, a.to)
+    return {"image": folder.name, "folder": str(folder.path)}
+
+
+def list_all(a) -> dict:
+    images = []
+    for folder in list_images(a.monet):
+        done = [r for r in folder.recipes() if r["state"] == "done"]
+        images.append({
+            "name": folder.name, "view": folder.current_view(), "branched_from": folder.info()["branched_from"],
+            "default": default_version(folder) if done else None,
+            "versions": [{k: r.get(k) or ("" if k in ("note", "status") else None) for k in ("id", "operation", "parent", "note", "status")}
+                         for r in done]})
+    return {"images": images}
 
 
 def add_ref(a) -> dict:
@@ -136,35 +174,56 @@ def cut_back(f: Fit | None) -> Callable:
     return lambda img: unpad(img, f) if f else img
 
 
-def prepare(path: Path) -> tuple[bytes, Fit]:
-    """A view or a sketch as it is sent: not too large, in a proportion that the model knows."""
-    img = shrink(load(path), MAX_VIEW_SIDE)
+def prepare(path: Path, finished: bool = False) -> tuple[bytes, Fit]:
+    """A picture as it is sent: not too large, in a proportion that the model knows. Finished ones are kept at 2K."""
+    img = shrink_pixels(load(path), MAX_2K_PIXELS) if finished else shrink(load(path), MAX_VIEW_SIDE)
     f = fit(img.size)
     return png_bytes(pad(img, f)), f
 
 
+def check_adjustment(folder: ImageFolder, id: str, second: bool) -> None:
+    """Every pass over the whole picture drifts a little, so one is enough, and none after enlarging."""
+    folder.finished(id)
+    for r in folder.ancestors(id):
+        if r["operation"] == "enlarge":
+            raise MonetError(f"{id} comes from an enlarged picture, which is too large to be changed as a whole. "
+                             f"Adjust {r['parent']} instead and enlarge it again.")
+        if r.get("adjusted") and not second:
+            raise MonetError(f"{id} was already adjusted once as a whole. A second time would let it drift. "
+                             f"Start again from {r['parent']} and put both changes into one text.")
+
+
 def make(a) -> dict:
+    """New images from the brief, or with --version an adjustment of a finished one."""
     folder = ImageFolder.open(a.monet, a.image)
-    brief = folder.brief()
+    brief = a.text.strip() if a.version else folder.brief()
+    if a.version and not brief:
+        raise MonetError("An adjustment needs --text with what changes.")
+    if a.text and not a.version:
+        raise MonetError("--text is only for adjusting a --version. For a new image the text belongs into the brief.")
     if not brief:
         raise MonetError(f"The brief is still empty. It belongs into {folder.brief_file}")
     if a.count < 1:
         raise MonetError("At least one image has to be made.")
+    if a.version:
+        check_adjustment(folder, a.version, a.allow_second_adjustment)
     inputs, f = [], None
-    if view := folder.current_view():
-        data, f = prepare(folder.path / view)
+    view = folder.recipe(a.version).get("view") if a.version else folder.current_view()
+    first = folder.file(a.version) if a.version else folder.path / view if view else None
+    if first:
+        data, f = prepare(first, finished=bool(a.version))
         inputs.append(api.Input("view", data))
     if a.sketch:
         inputs.append(api.Input("sketch", prepare(a.sketch)[0]))
     for spec in a.ref:
         inputs += refs.resolve(a.monet, spec)
     painted = a.painted or any(refs.is_painted(a.monet, spec) for spec in a.ref)
-    inputs, text = roles.build(inputs, brief, painted, finished=False)
+    inputs, text = roles.build(inputs, brief, painted, finished=bool(a.version))
     req = api.Request("make", inputs, text, "2K", ratio=f.ratio if f else folder.info()["ratio"] or "4:3")
     if answer := ask_price(a, req, a.count, a.count):
         return answer
-    return several(folder, connect(a.monet), req, {"view": view, "note": a.note, "refs": a.ref, "fit": fitted(f)}, a.count,
-                   cut_back(f))
+    recipe = {"view": view, "note": a.note or a.text.strip(), "refs": a.ref, "fit": fitted(f), "adjusted": bool(a.version)}
+    return several(folder, connect(a.monet), req, recipe, a.count, cut_back(f), a.version)
 
 
 def again(a) -> dict:

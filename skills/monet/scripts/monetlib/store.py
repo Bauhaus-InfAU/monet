@@ -7,7 +7,7 @@ import tempfile
 import time
 import unicodedata
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from .errors import MonetError
@@ -81,6 +81,13 @@ def lock(path: Path, wait: float = 10, stale: float = 120):
         path.unlink(missing_ok=True)
 
 
+def usable_name(name: str) -> str:
+    clean = slug(name)
+    if not clean or clean in RESERVED or clean.startswith("_"):
+        raise MonetError(f'"{name}" cannot be used as a name for an image. Please choose another one.')
+    return clean
+
+
 class ImageFolder:
     def __init__(self, monet: Path, name: str):
         self.name = name
@@ -91,9 +98,7 @@ class ImageFolder:
     @classmethod
     def create(cls, monet: Path, name: str, view: Path | None = None, branched_from: dict | None = None,
                start_after: int = 0) -> "ImageFolder":
-        clean = slug(name)
-        if not clean or clean in RESERVED or clean.startswith("_"):
-            raise MonetError(f'"{name}" cannot be used as a name for an image. Please choose another one.')
+        clean = usable_name(name)
         folder = cls(monet, clean)
         if folder.path.exists():
             raise MonetError(f'There is already an image called "{clean}".')
@@ -223,6 +228,13 @@ class ImageFolder:
             raise MonetError(f"There is no picture for {id}, so it cannot be used.")
         return r
 
+    def ancestors(self, id: str) -> list[dict]:
+        """The recipe of a version and of everything it was made from, newest first."""
+        found = [self.recipe(id)]
+        while found[-1]["parent"]:
+            found.append(self.recipe(found[-1]["parent"]))
+        return found
+
     def recipes(self) -> list[dict]:
         """All recipes, oldest first."""
         found = []
@@ -254,3 +266,43 @@ class ImageFolder:
 
 def list_images(monet: Path) -> list[ImageFolder]:
     return [ImageFolder(monet, p.parent.parent.name) for p in sorted(Path(monet).glob("*/_work/image.json"))]
+
+
+def default_version(folder: ImageFolder) -> str:
+    """The newest favourite, otherwise the newest version that was not rejected. Enlarged pictures and layers do not count."""
+    done = [r for r in folder.recipes() if r["state"] == "done" and re.fullmatch(r"v\d+", r["id"])]
+    if not done:
+        raise MonetError(f'"{folder.name}" has no finished version yet.')
+    favourites = [r for r in done if r.get("status") == "favourite"]
+    return (favourites or [r for r in done if r.get("status") != "rejected"] or done)[-1]["id"]
+
+
+def rename(monet: Path, old: str, new: str) -> ImageFolder:
+    """Rename folder, pictures and all links to them. If a file is open elsewhere, nothing changes."""
+    folder, clean = ImageFolder.open(monet, old), usable_name(new)
+    target = ImageFolder(monet, clean)
+    if target.path.exists():
+        raise MonetError(f'There is already an image called "{clean}".')
+    for r in folder.recipes():
+        if r["state"] == "running" and datetime.now() - datetime.fromisoformat(r["time"]) < timedelta(minutes=15):
+            raise MonetError(f"{r['id']} is still being made. Please rename afterwards.")
+    moves = [(p, p.with_name(clean + p.name[len(folder.name):])) for p in folder.path.glob(f"{folder.name}_v*.png")]
+    moves.append((folder.path, target.path))
+    done = []
+    try:
+        for a, b in moves:
+            os.rename(a, b)
+            done.append((a, b))
+    except OSError:
+        for a, b in reversed(done):
+            os.rename(b, a)
+        raise MonetError("A picture or the folder is open in another program. Nothing was renamed. "
+                         "Please close it and try again.") from None
+    target.set_info(name=clean)
+    for r in target.recipes():
+        target.save_recipe(r["id"], {"image": clean})
+    for other in list_images(monet):
+        source = other.info()["branched_from"]
+        if source and source["image"] == folder.name:
+            other.set_info(branched_from=source | {"image": clean})
+    return target

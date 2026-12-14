@@ -73,6 +73,22 @@ def parser() -> argparse.ArgumentParser:
     c = command("set-view", "use a new capture of the same view")
     c.add_argument("--view", type=Path, required=True)
 
+    c = command("branch", "a new image that starts with the same brief and view")
+    c.add_argument("--to", required=True, help="what is different, for the name")
+    c.add_argument("--version", type=version, help="the version the idea came from")
+
+    c = command("mark", "note what the user thinks of a version")
+    c.add_argument("--version", type=version, required=True)
+    g = c.add_mutually_exclusive_group(required=True)
+    g.add_argument("--favourite", action="store_true")
+    g.add_argument("--rejected", metavar="REASON")
+    g.add_argument("--clear", action="store_true")
+
+    c = command("rename", "give an image another name")
+    c.add_argument("--to", required=True)
+
+    command("list", "all images with their versions", image=False, run=actions.list_all)
+
     c = command("add-ref", "save a reference picture for one purpose", image=False)
     c.add_argument("--file", type=Path, required=True)
     c.add_argument("--name", required=True)
@@ -86,6 +102,9 @@ def parser() -> argparse.ArgumentParser:
 
     c = command("make", "make images from the brief", paid=True)
     c.add_argument("--count", type=int, default=2)
+    c.add_argument("--version", type=version, help="adjust this finished version as a whole instead of starting from the view")
+    c.add_argument("--text", default="", help="what changes, only with --version")
+    c.add_argument("--allow-second-adjustment", action="store_true")
     c.add_argument("--note", default="", help="what is different this time, for the history")
     c.add_argument("--sketch", type=Path, help="a copy of the view with marks")
     c.add_argument("--painted", action="store_true", help="a painted or drawn look")
