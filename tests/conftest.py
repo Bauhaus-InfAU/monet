@@ -1,6 +1,9 @@
+import base64
+import io
 import socket
 import sys
 from pathlib import Path
+from types import SimpleNamespace as NS
 
 import pytest
 from PIL import Image, ImageDraw
@@ -57,3 +60,41 @@ def view_file(tmp_path):
 def folder(monet, view_file):
     from monetlib.store import ImageFolder
     return ImageFolder.create(monet, "pond", view=view_file)
+
+
+SIZES = {"3:4": (1752, 2336), "4:3": (2336, 1752), "3:2": (2496, 1664), "2:3": (1664, 2496), "1:1": (2048, 2048)}
+
+
+class FakeClient:
+    """Stands in for Google: records what was sent and answers with drawn pictures."""
+
+    def __init__(self, images=1, text="", error=None, fail_on=None, picture=None):
+        self.images, self.text, self.error, self.fail_on = images, text, error, fail_on
+        self.picture = picture or (lambda sent, n: draw_house(SIZES.get(sent["response_format"].get("aspect_ratio"), (1752, 2336))))
+        self.sent = []
+        self.interactions = self
+
+    @property
+    def calls(self):
+        return len(self.sent)
+
+    @property
+    def last(self):
+        return self.sent[-1]
+
+    def create(self, **sent):
+        self.sent.append(sent)
+        if self.error and (self.fail_on is None or self.fail_on == self.calls):
+            raise self.error
+        pictures = []
+        for n in range(self.images):
+            b = io.BytesIO()
+            self.picture(sent, n).save(b, "PNG")
+            pictures.append(NS(type="image", data=base64.b64encode(b.getvalue()).decode()))
+        # one step per picture, as the model does for layers
+        steps = [NS(type="thought", content=None)] + [NS(type="model_output", content=[p]) for p in pictures]
+        if self.text:
+            steps.append(NS(type="model_output", content=[NS(type="text", text=self.text)]))
+        usage = {"total_input_tokens": 2000, "total_thought_tokens": 1000,
+                 "output_tokens_by_modality": [{"modality": "image", "tokens": 1680 * self.images}, {"modality": "text", "tokens": 9}]}
+        return NS(steps=steps, usage=NS(model_dump=lambda mode=None: usage))
