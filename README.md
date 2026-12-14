@@ -60,7 +60,7 @@ You pay Google for each image. These are the prices of December 2026.
 | | About |
 |---|---|
 | One image or one edit at 2K | 7 cents |
-| Six layers | 34 cents |
+| Six layers | 34 to 39 cents |
 | Enlarging to 4K | 12 cents |
 | Enlarging to 8K | 34 cents |
 

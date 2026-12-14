@@ -2,8 +2,9 @@
 from .errors import NeedsYes
 from .settings import FREE_IMAGES, IMAGE_TOKENS, PRICE_IMAGE, PRICE_IN, PRICE_THINK
 
-# Dollars per call for reading the pictures and thinking, measured in the tests of December 2026
-EXTRA = {"make": 0.02, "edit": 0.02, "layers": 0.033, "enlarge": 0.002}
+# Dollars per call for reading the pictures and thinking. The highest values from the tests of December 2026,
+# because nobody should pay more than they said yes to
+EXTRA = {"make": 0.02, "edit": 0.02, "layers": 0.082, "enlarge": 0.002}
 
 
 def estimate(operation: str, size: str, outputs: int, calls: int = 1) -> float:

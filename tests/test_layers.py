@@ -53,7 +53,7 @@ def test_six_layers_need_a_yes(pond, google, monet_run):
     put(pond)
     client = google()
     code, out = monet_run("layers", "--image", "pond", "--mode", "split", *names(*"abcde"))
-    assert code == 3 and out["estimate"] == pytest.approx(.34, abs=.01) and client.calls == 0
+    assert code == 3 and out["estimate"] == pytest.approx(.385, abs=.006) and client.calls == 0
 
 
 def test_split(pond, google, monet_run):

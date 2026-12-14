@@ -7,8 +7,8 @@ monet layers --image pond --version v7 --mode extract --layer "ladder=the ladder
 
 | Way | When | Result | Cost |
 |---|---|---|---|
-| `--mode split` | Things should be moved | 2 to 5 objects and the background with its gaps filled | 5 cents per layer, background included, plus about 3 |
-| `--mode extract` | Single objects | One transparent picture per object, no background | 5 cents per object plus about 3 |
+| `--mode split` | Things should be moved | 2 to 5 objects and the background with its gaps filled | 5 cents per layer, background included, plus up to 8 |
+| `--mode extract` | Single objects | One transparent picture per object, no background | 5 cents per object plus up to 8 |
 
 1. **Order from back to front.** The first layer lies furthest back.
 2. **Name the shadow with its object:** "the column with its shadow on the path". Otherwise it stays in the background.
