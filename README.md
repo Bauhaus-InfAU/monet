@@ -15,7 +15,7 @@ It is not made for plans, dimensioned drawings, diagrams or rule-based massing.
 You need [Claude Code](https://claude.com/claude-code) and [Python](https://www.python.org/downloads/) 3.11 to 3.15. When you install Python on Windows, tick "Add python.exe to PATH". In Claude Code, type these two lines one after the other:
 
 ```
-/plugin marketplace add YegorGaidukov/monet
+/plugin marketplace add Bauhaus-InfAU/monet
 /plugin install monet@monet
 ```
 
