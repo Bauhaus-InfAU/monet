@@ -1,6 +1,6 @@
 ---
 name: monet
-description: Turns model views such as Rhino captures into architectural images with Google Gemini, and edits, enlarges or splits them into layers. Use when the user asks to render, visualise or restyle an architectural view, or to change an image monet made. Not for rule-based massing, plans, dimensioned drawings or diagrams.
+description: Turns model views such as Rhino captures into architectural images with Google Gemini, and edits, upscales or splits them into layers. Use when the user asks to render, visualise or restyle an architectural view, or to change an image monet made. Not for rule-based massing, plans, dimensioned drawings or diagrams.
 argument-hint: "[what to make, such as: latest screenshot, rainy November evening]"
 ---
 
@@ -66,7 +66,7 @@ If the user names an image they like, work from that image. If not, change the b
 | pastes a finished version with marks on it | Edit one area | `mask`, then `edit` |
 | "I like v7", "v4 is wrong, the space got shorter" | Mark | `mark --favourite`, `mark --rejected "..."` |
 | "the ladder and the sacks as layers" | Layers. Read `references/layers.md` | `layers` |
-| "bigger for print", "upscale this" | Enlarge. Read `references/enlarging.md` | `enlarge` |
+| "bigger for print", "enlarge this" | Upscale. Read `references/upscaling.md` | `upscale` |
 | "call it lake" | Rename | `rename --to lake` |
 | "exactly v7 once more" | Same request. The result is similar, never identical. Say so | `again --version v7` |
 
@@ -85,7 +85,7 @@ monet list
 - **Adjusting** sends only `--text`, not the brief. Name the change and nothing else. If it should last, write it into the brief as well.
 - **Sketch and brief name the same place.** If the sketch shows a woman on the paving, the brief says "where the sketch shows her" and no other position.
 - **Old projects** with `prompts/` and `results/` stay as they are. To continue an old picture: `monet new` with `--view`, `--import OLD.png`, `--as v7` and `--start-after` with the highest old number.
-- **Started with "edit:", "layers:" or "enlarge:"** in front of the words, do exactly that. Without a version, take the image this conversation is about, otherwise the one `list` gives as `default`, and say which one it is.
+- **Started with "edit:", "layers:" or "upscale:"** in front of the words, do exactly that. Without a version, take the image this conversation is about, otherwise the one `list` gives as `default`, and say which one it is.
 
 ## The brief
 
@@ -155,4 +155,4 @@ Give the actual cost in the same message.
 | `references/styles.md` | A painted or drawn look, or a style picture |
 | `references/edits.md` | Before every edit |
 | `references/layers.md` | Before every split or cut-out |
-| `references/enlarging.md` | Before enlarging, or when the user names a paper size |
+| `references/upscaling.md` | Before upscaling, or when the user names a paper size |

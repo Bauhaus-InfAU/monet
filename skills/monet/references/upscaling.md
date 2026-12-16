@@ -1,13 +1,13 @@
-# Enlarging for print
+# Upscaling for print
 
 ```
-monet enlarge --image pond --version v7 --size 4K
-monet enlarge --file "poster.jpg" --image poster --size 4K
+monet upscale --image pond --version v7 --size 4K
+monet upscale --file "poster.jpg" --image poster --size 4K
 ```
 
-The first form enlarges a version, the second any picture. 4K costs about 12 cents, 8K about 34. Both need a yes. 8K needs a 2K picture to start from.
+The first form upscales a version, the second any picture. 4K costs about 12 cents, 8K about 34. Both need a yes. 8K needs a 2K picture to start from.
 
-**Enlarging comes last, and once.** Afterwards only single areas can be edited. If the user still plans changes to the whole picture, say so before enlarging. To get 8K later, enlarge the 2K version again, not the 4K one.
+**Upscaling comes last, and once.** Afterwards only single areas can be edited. If the user still plans changes to the whole picture, say so before upscaling. To get 8K later, upscale the 2K version again, not the 4K one.
 
 The model redraws fine detail. Open both pictures and compare faces, lettering, railings and leaves.
 

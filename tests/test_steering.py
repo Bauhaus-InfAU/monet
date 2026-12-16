@@ -58,9 +58,9 @@ def test_adjusting_an_edit_is_fine(pond, google, monet_run):
     assert monet_run("make", "--image", "pond", "--version", "v2", "--text", "x", "--count", 1)[0] == 0
 
 
-def test_enlarged_image_cannot_be_adjusted(pond, google, monet_run):
+def test_upscaled_image_cannot_be_adjusted(pond, google, monet_run):
     put(pond)
-    put(pond, operation="enlarge", parent="v1")
+    put(pond, operation="upscale", parent="v1")
     put(pond, operation="edit", parent="v1_4k")
     client = google()
     for id in ("v1_4k", "v2"):
@@ -118,7 +118,7 @@ def test_default_version(pond):
         default_version(pond)
     for _ in range(3):
         put(pond)
-    put(pond, operation="enlarge", parent="v3")
+    put(pond, operation="upscale", parent="v3")
     assert default_version(pond) == "v3"
     pond.set_status("v3", "rejected")
     assert default_version(pond) == "v2"
@@ -129,7 +129,7 @@ def test_default_version(pond):
 
 def test_rename_changes_everything(pond, monet, monet_run):
     put(pond)
-    put(pond, operation="enlarge", parent="v1")
+    put(pond, operation="upscale", parent="v1")
     monet_run("branch", "--image", "pond", "--to", "evening", "--version", "v1")
     assert monet_run("rename", "--image", "pond", "--to", "Lake")[1]["image"] == "lake"
     lake = ImageFolder.open(monet, "lake")

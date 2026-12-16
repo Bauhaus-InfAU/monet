@@ -18,8 +18,8 @@ def test_make_arguments():
     assert "generation_config" not in a
 
 
-def test_enlarge_sends_only_the_picture():
-    a = arguments(Request("enlarge", [Input("picture", b"x")], None, "4K"))
+def test_upscale_sends_only_the_picture():
+    a = arguments(Request("upscale", [Input("picture", b"x")], None, "4K"))
     assert [p["type"] for p in a["input"]] == ["image"] and "aspect_ratio" not in a["response_format"]
     assert a["generation_config"] == {"image_config": {"task": "upscale"}}
 

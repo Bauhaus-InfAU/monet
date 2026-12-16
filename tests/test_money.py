@@ -8,7 +8,7 @@ def test_estimates_are_not_below_the_paid_tests():
     assert estimate("make", "2K", 2, calls=2) == pytest.approx(0.14, abs=0.01)
     assert estimate("edit", "2K", 1) == pytest.approx(0.07, abs=0.015)
     assert estimate("layers", "2K", 6) == pytest.approx(0.385, abs=0.005)      # two runs: 33.5 and 38.2 cents
-    assert estimate("enlarge", "4K", 1) == pytest.approx(0.115, abs=0.005)
+    assert estimate("upscale", "4K", 1) == pytest.approx(0.115, abs=0.005)
 
 
 def test_up_to_four_images_run_without_asking():

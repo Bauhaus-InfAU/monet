@@ -56,12 +56,12 @@ def test_strange_usage_data_does_not_lose_the_picture(pond, google, monet_run, m
     assert code == 0 and (pond.path / "pond_v1.png").exists() and out["cost"] == pytest.approx(0.07, abs=0.01)
 
 
-@pytest.mark.parametrize("command", ["make", "enlarge", "layers"])
+@pytest.mark.parametrize("command", ["make", "upscale", "layers"])
 def test_blocked_brief_is_only_a_warning(pond, google, monet_run, monkeypatch, command):
     put(pond)
     blocked(monkeypatch, "brief.md", 1000)
-    client = google(images=1, picture=lambda sent, n: draw_house((3504, 4672) if command == "enlarge" else (1752, 2336)))
-    more = {"make": ("--count", 2), "enlarge": ("--approved", 1), "layers": ("--mode", "extract", "--layer", "a=b")}[command]
+    client = google(images=1, picture=lambda sent, n: draw_house((3504, 4672) if command == "upscale" else (1752, 2336)))
+    more = {"make": ("--count", 2), "upscale": ("--approved", 1), "layers": ("--mode", "extract", "--layer", "a=b")}[command]
     code, out = monet_run(command, "--image", "pond", *more)
     assert code == 0 and client.calls == (2 if command == "make" else 1) and "history" in out["warning"]
 
@@ -81,7 +81,7 @@ def test_a_file_of_the_user_is_never_replaced(pond, google, monet_run):
     before = mine.read_bytes()
     (pond.path / "layers_v1").mkdir()
     google(picture=lambda sent, n: draw_house((3504, 4672)))
-    code, out = monet_run("enlarge", "--image", "pond", "--approved", 1)
+    code, out = monet_run("upscale", "--image", "pond", "--approved", 1)
     assert code == 0 and out["images"][0]["id"] == "v1_4k_2" and mine.read_bytes() == before
     assert pond.reserve("layers", parent="v1") == "layers_v1_2"
 

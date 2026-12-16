@@ -22,8 +22,8 @@ The user writes the key into the file. Never ask for it in the conversation, nev
 ## What goes to Google
 
 - The view, the brief, the sketch and the reference pictures named for that image.
-- For an edit, an adjustment, layers or enlarging: the finished version, for an edit also the mask, for layers also a marked copy if there is one.
-- A picture of the user's own that is given to enlarge.
+- For an edit, an adjustment, layers or upscaling: the finished version, for an edit also the mask, for layers also a marked copy if there is one.
+- A picture of the user's own that is given to upscale.
 
 Nothing else from the project. Every request asks Google not to store it. Google's terms for the Gemini API apply.
 

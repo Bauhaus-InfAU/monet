@@ -6,7 +6,7 @@ A plugin for Claude Code that turns model views, such as Rhino captures, into ar
 - Use your own pictures as references for mood, style, a material or an object.
 - Change one area. Every pixel outside it stays the same.
 - Split an image into transparent layers for Photoshop.
-- Enlarge to 4K or 8K for print.
+- Upscale to 4K or 8K for print.
 
 It is not made for plans, dimensioned drawings, diagrams or rule-based massing.
 
@@ -51,7 +51,7 @@ Claude asks once what the images are for, writes a short brief and makes two var
 | `/monet:monet` | Everything. Makes images unless your words say otherwise |
 | `/monet:edit v7 remove the bench` | Changes one area |
 | `/monet:layers v7 people, trees, track` | Layers or single objects for Photoshop |
-| `/monet:enlarge v7 4K` | Enlarges for print |
+| `/monet:upscale v7 4K` | Upscales for print |
 
 Every image gets its own folder in `monet/`, with the brief, the view and all versions. Nothing is overwritten.
 
@@ -63,16 +63,16 @@ You pay Google for each image. These are the prices of December 2026.
 |---|---|
 | One image or one edit at 2K | 7 cents |
 | Six layers | 34 to 39 cents |
-| Enlarging to 4K | 12 cents |
-| Enlarging to 8K | 34 cents |
+| Upscaling to 4K | 12 cents |
+| Upscaling to 8K | 34 cents |
 
 Claude says the price before and after each run. It asks first for more than four images at once and for anything at 4K or 8K. A failed call is not repeated on its own.
 
 ## What goes to Google
 
 - The view, the brief, the sketch and the reference pictures named for that image.
-- For an edit, an adjustment, layers or enlarging: the finished version, for an edit also the mask, for layers also a marked copy if there is one.
-- A picture of your own that you give to enlarge.
+- For an edit, an adjustment, layers or upscaling: the finished version, for an edit also the mask, for layers also a marked copy if there is one.
+- A picture of your own that you give to upscale.
 
 Nothing else from your project is sent. Monet asks Google not to store the request. The [terms of the Gemini API](https://ai.google.dev/gemini-api/terms) apply. Check with your client before you send pictures of confidential projects.
 

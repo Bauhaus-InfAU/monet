@@ -237,12 +237,12 @@ def prepare(path: Path, finished: bool = False) -> tuple[bytes, Fit]:
 
 
 def check_adjustment(folder: ImageFolder, id: str, second: bool) -> None:
-    """Every pass over the whole picture drifts a little, so one is enough, and none after enlarging."""
+    """Every pass over the whole picture drifts a little, so one is enough, and none after upscaling."""
     folder.finished(id)
     for r in folder.ancestors(id):
-        if r["operation"] == "enlarge":
-            raise MonetError(f"{id} comes from an enlarged picture, which is too large to be changed as a whole. "
-                             f"Adjust {r['parent']} instead and enlarge it again.")
+        if r["operation"] == "upscale":
+            raise MonetError(f"{id} comes from an upscaled picture, which is too large to be changed as a whole. "
+                             f"Adjust {r['parent']} instead and upscale it again.")
         if r.get("adjusted") and not second:
             raise MonetError(f"{id} was already adjusted once as a whole. A second time would let it drift. "
                              f"Start again from {r['parent']} and put both changes into one text.")
@@ -336,7 +336,7 @@ def edit(a) -> dict:
     return several(folder, client, req, recipe, 1, placing(folder, recipe), a.version)
 
 
-def enlarge(a) -> dict:
+def upscale(a) -> dict:
     """Google's own upscaling. Takes the picture as it is and no text."""
     if a.file:
         folder, id, old, img = None, "v1", {}, load(a.file)
@@ -347,24 +347,24 @@ def enlarge(a) -> dict:
         id = a.version or default_version(folder)
         old = folder.finished(id)
         for r in folder.ancestors(id):
-            if r["operation"] == "enlarge":
-                raise MonetError(f"{id} comes from an enlarged picture. Enlarging twice lets it drift. "
-                                 f"Enlarge {r['parent']} directly to {a.size} instead.")
+            if r["operation"] == "upscale":
+                raise MonetError(f"{id} comes from an upscaled picture. Upscaling twice lets it drift. "
+                                 f"Upscale {r['parent']} directly to {a.size} instead.")
         img = load(folder.file(id))
     pixels = img.width * img.height
     if pixels >= 0.9 * PIXELS[a.size]:
         raise MonetError(f"This picture already has {img.width} x {img.height} pixels, which is about {a.size} or more.")
     if a.size == "8K" and pixels < MIN_PIXELS_FOR_8K:
         raise MonetError(f"8K needs a 2K picture. This one has only {img.width} x {img.height} pixels.")
-    req = api.Request("enlarge", [api.Input("picture", png_bytes(img))], None, a.size)
+    req = api.Request("upscale", [api.Input("picture", png_bytes(img))], None, a.size)
     if answer := ask_price(a, req, 1):
         return answer
     client = connect(a.monet)
     if folder is None:
         folder = ImageFolder.create(a.monet, a.image)
         take_in(folder, img, 1)
-    new_id = folder.reserve("enlarge", parent=id, size=a.size)
-    note = f"enlarged to {a.size}"
+    new_id = folder.reserve("upscale", parent=id, size=a.size)
+    note = f"upscaled to {a.size}"
     warnings = []
     with paid_call(folder, client, new_id, req, {"view": old.get("view"), "note": note}) as reply:
         large = from_bytes(reply.images[-1])

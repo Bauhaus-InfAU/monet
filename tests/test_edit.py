@@ -25,7 +25,7 @@ def red(sent, n):
 def version(pond):
     """The pond with a finished v1 of a given size."""
     def use(size=(1664, 2496), id="v1"):
-        operation = "enlarge" if "_" in id else "make"
+        operation = "upscale" if "_" in id else "make"
         pond.reserve(operation, parent="v1", size="4K")
         draw_house(size).save(pond.file(id))
         pond.save_recipe(id, {"state": "done", "view": "view.png"})

@@ -53,7 +53,7 @@ def arguments(req: Request) -> dict:
     if req.transparent:
         shape["background"] = "transparent"
     call = {"model": MODEL, "store": False, "input": content, "response_format": shape}
-    if req.operation == "enlarge":
+    if req.operation == "upscale":
         call["generation_config"] = {"image_config": {"task": "upscale"}}
     elif req.thinking:
         call["generation_config"] = {"thinking_level": req.thinking}

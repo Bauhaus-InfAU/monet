@@ -28,11 +28,11 @@ def head(skill):
 def test_versions_and_names():
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text("utf-8"))
     market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text("utf-8"))
-    assert plugin["name"] == "monet" and plugin["version"] == "2.0.0"
+    assert plugin["name"] == "monet" and plugin["version"] == "2.1.0"
     assert market["name"] == "monet" and [(p["name"], p["source"]) for p in market["plugins"]] == [("monet", "./")]
 
 
-@pytest.mark.parametrize("skill", ["edit", "layers", "enlarge"])
+@pytest.mark.parametrize("skill", ["edit", "layers", "upscale"])
 def test_small_commands_are_only_for_the_user(skill):
     h = head(skill)
     assert h["name"] == skill and h["disable-model-invocation"] == "true" and h["argument-hint"]
@@ -93,7 +93,7 @@ def test_no_pictures_or_local_paths():
 @pytest.mark.parametrize("file", ["README.md", "skills/monet/references/setup.md"])
 def test_privacy_note_is_complete(file):
     text = (ROOT / file).read_text("utf-8").split("## What goes to Google")[1].split("\n## ")[0]
-    for word in ("view", "brief", "sketch", "reference", "mask", "marked copy", "version", "enlarge"):
+    for word in ("view", "brief", "sketch", "reference", "mask", "marked copy", "version", "upscale"):
         assert word in text, word
 
 

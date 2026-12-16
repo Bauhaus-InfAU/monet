@@ -69,6 +69,13 @@ def read_json(path: Path) -> dict:
             time.sleep(0.05)
 
 
+def read_recipe(path: Path) -> dict:
+    r = read_json(path)
+    if r["operation"] == "enlarge":     # its name in version 2.0.0
+        r["operation"] = "upscale"
+    return r
+
+
 @contextmanager
 def lock(path: Path, wait: float = 10, stale: float = 120):
     end = time.monotonic() + wait
@@ -212,7 +219,7 @@ class ImageFolder:
 
     def reserve(self, operation: str, parent: str | None = None, size: str | None = None, number: int | None = None) -> str:
         """Take a free id. The recipe file is the claim, so parallel runs never get the same one."""
-        if operation in ("enlarge", "layers"):
+        if operation in ("upscale", "layers"):
             base = f"layers_{parent}" if operation == "layers" else f"{parent}_{size.lower()}"
             candidates = (base if n == 1 else f"{base}_{n}" for n in range(1, 1000))
         elif number:
@@ -241,7 +248,7 @@ class ImageFolder:
         if not ID.fullmatch(id) or not path.is_file():
             known = ", ".join(r["id"] for r in self.recipes() if r["state"] == "done") or "none yet"
             raise MonetError(f'"{self.name}" has no version {id}. Versions: {known}.')
-        return read_json(path)
+        return read_recipe(path)
 
     def finished(self, id: str) -> dict:
         """The recipe of a version that can be used further."""
@@ -263,7 +270,7 @@ class ImageFolder:
         for p in self.work.glob("*.json"):
             if m := ID.fullmatch(p.stem):
                 try:
-                    found.append((read_json(p), int(m[2])))
+                    found.append((read_recipe(p), int(m[2])))
                 except json.JSONDecodeError:        # another run is just claiming this number
                     continue
         return [r for r, n in sorted(found, key=lambda x: (x[0]["time"], x[1]))]
@@ -291,7 +298,7 @@ def list_images(monet: Path) -> list[ImageFolder]:
 
 
 def default_version(folder: ImageFolder) -> str:
-    """The newest favourite, otherwise the newest version that was not rejected. Enlarged pictures and layers do not count."""
+    """The newest favourite, otherwise the newest version that was not rejected. Upscaled pictures and layers do not count."""
     done = [r for r in folder.recipes() if r["state"] == "done" and re.fullmatch(r"v\d+", r["id"])]
     if not done:
         raise MonetError(f'"{folder.name}" has no finished version yet.')

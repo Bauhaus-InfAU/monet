@@ -8,7 +8,7 @@
     {
       "name": "monet",
       "source": "./",
-      "description": "Architectural images from model views with Google Gemini: make, edit one area, split into layers, enlarge for print"
+      "description": "Architectural images from model views with Google Gemini: make, edit one area, split into layers, upscale for print"
     }
   ]
 }

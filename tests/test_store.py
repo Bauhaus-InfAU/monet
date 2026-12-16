@@ -59,10 +59,10 @@ def test_numbers_continue_after_old_project(monet):
     assert ImageFolder.create(monet, "rain", start_after=10).reserve("make") == "v11"
 
 
-def test_ids_for_enlarge_and_layers(folder):
+def test_ids_for_upscale_and_layers(folder):
     folder.reserve("make")
-    assert folder.reserve("enlarge", parent="v1", size="4K") == "v1_4k"
-    assert folder.reserve("enlarge", parent="v1", size="4K") == "v1_4k_2"
+    assert folder.reserve("upscale", parent="v1", size="4K") == "v1_4k"
+    assert folder.reserve("upscale", parent="v1", size="4K") == "v1_4k_2"
     assert folder.reserve("layers", parent="v1") == "layers_v1"
     assert folder.reserve("layers", parent="v1") == "layers_v1_2"
     assert folder.reserve("make") == "v2"
